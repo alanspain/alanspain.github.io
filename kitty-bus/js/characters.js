@@ -160,7 +160,7 @@ F.hangyodon = svg('-6 0 232 200',
 // ---------- catálogo ----------
 const DEF = [
   { id: 'kitty', name: 'Hello Kitty', outline: '#2b1b24', bus: { body: '#ffffff', lower: '#ffffff', stripe: '#e5135a' }, map: '#f14f87', accent: '#e5135a', busLabel: 'Ônibus branco · mapa rosa' },
-  { id: 'melody', name: 'My Melody', outline: '#8a6555', bus: { body: '#f6a0b8', lower: '#ee86a4', stripe: '#ffffff' }, map: '#b48ae0', accent: '#ff6f9c', busLabel: 'Ônibus rosa · mapa lilás' },
+  { id: 'melody', name: 'My Melody', outline: '#8a6555', bus: { body: '#f7a6c0', lower: '#ffffff', stripe: '#e9799e' }, map: '#f08db4', accent: '#e66592', busLabel: 'Ônibus rosa e branco · mapa rosa-bebê' },
   { id: 'kuromi', name: 'Kuromi', outline: '#1d1820', bus: { body: '#9263d8', lower: '#6a43ad', stripe: '#f7a3c0' }, map: '#3a2a4d', accent: '#f7a3c0', dark: true, busLabel: 'Ônibus roxo · mapa noite' },
   { id: 'cinnamoroll', name: 'Cinnamoroll', outline: '#7fc0ea', bus: { body: '#ffffff', lower: '#ffffff', stripe: '#7fc0ea' }, map: '#58ade6', accent: '#ffb8cb', busLabel: 'Ônibus branco · mapa céu' },
   { id: 'pompompurin', name: 'Pompompurin', outline: '#8c4a3a', bus: { body: '#fbe7a1', lower: '#f3d375', stripe: '#7b3a2c' }, map: '#a0662f', accent: '#7b3a2c', busLabel: 'Ônibus amarelo · mapa caramelo' },

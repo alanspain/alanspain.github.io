@@ -2,6 +2,7 @@ import { CHARACTERS, DEFAULT_CHARACTER, applyTheme, avatarHTML, getCustomArt, se
 import { loadRede, scheduledBuses, nearbyStops, nextArrivals, haversine, trajetoPoly, cuiabaNow, fetchLive } from './data.js';
 import { KittyMap } from './map3d.js';
 import { setupInstall, openInstall, isStandalone } from './install.js';
+import { plan, loadPlaces, searchPlaces, searchAddress } from './planner.js';
 
 // ---------------- estado ----------------
 const store = {
@@ -13,7 +14,7 @@ const S = {
   radius: store.get('radius', 600),
   liveUrl: store.get('liveUrl', ''),
   roof: store.get('roof', 'figure'), // 'figure' = boneco 3D · 'image' = imagem própria em pé no teto
-  tab: 'mapa', me: null, rede: null, buses: [], live: null, liveErr: null, selected: null
+  tab: 'mapa', trip: { from: null, to: null, results: null, sel: 0, pick: null }, me: null, rede: null, buses: [], live: null, liveErr: null, selected: null
 };
 
 const $ = (s) => document.querySelector(s);
@@ -23,6 +24,19 @@ const fmtDist = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000
 const walkMin = (m) => Math.max(1, Math.round(m / 75));
 const toast = (msg, ms = 2600) => { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); };
 const ICON_STOP = '<svg viewBox="0 0 24 24"><path d="M7 21V3m0 0h9l-2 3.5 2 3.5H7"/></svg>';
+
+// ---------------- altura real da tela (iPhone instalado) ----------------
+// No app instalado o iOS às vezes informa uma altura menor que a tela; compensamos a diferença.
+function fixViewport() {
+  let gap = 0;
+  if (navigator.standalone === true) {
+    const portrait = innerHeight >= innerWidth;
+    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    gap = Math.max(0, Math.min(120, full - innerHeight));
+  }
+  document.documentElement.style.setProperty('--gap', gap + 'px');
+}
+fixViewport(); addEventListener('resize', () => { fixViewport(); setTimeout(() => km?.map.resize(), 50); });
 
 // ---------------- tema ----------------
 function paintChrome() {
@@ -48,7 +62,11 @@ async function boot() {
   if (!store.get('welcomed', false)) $('#welcome').hidden = false; else if (store.get('gps', false)) startGps(false);
 }
 
-km.addEventListener('stopclick', (e) => openStop(S.rede.stops[+e.detail.i]));
+km.addEventListener('stopclick', (e) => { if (S.trip.pick) return pickPoint(S.rede.stops[+e.detail.i]); openStop(S.rede.stops[+e.detail.i]); });
+km.addEventListener('mapclick', (e) => {
+  if (S.trip.pick) return pickPoint({ nome: 'Ponto escolhido no mapa', lat: e.detail.lat, lng: e.detail.lng });
+  closeSheet();
+});
 km.addEventListener('busclick', (e) => { const b = S.buses.find((x) => x.id === e.detail.id); if (b) openBus(b); });
 km.map.on('moveend', () => { if (S.rede) tick(); });
 
@@ -63,8 +81,6 @@ function tick() {
   S.buses = all;
   const onMap = all.filter((b) => b.distView < 4500).sort((a, b) => a.distView - b.distView).slice(0, 70);
   km.setBuses(onMap);
-  $('#modeChip').textContent = S.live ? '● Ao vivo' : '🕒 Programado';
-  $('#modeChip').classList.toggle('live', !!S.live);
   if (S.tab === 'onibus' && !S.selected) renderBuses(false);
 }
 
@@ -85,7 +101,7 @@ function startGps(fly = true) {
   watchId = navigator.geolocation.watchPosition((p) => {
     S.me = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
     store.set('gps', true);
-    if (!meMarker) { const el = document.createElement('div'); el.className = 'me'; meMarker = new maplibregl.Marker({ element: el }).setLngLat([S.me.lng, S.me.lat]).addTo(km.map); }
+    if (!meMarker) { const el = document.createElement('div'); el.className = 'me'; el.innerHTML = '<b>Você</b><i></i>'; meMarker = new maplibregl.Marker({ element: el }).setLngLat([S.me.lng, S.me.lat]).addTo(km.map); }
     else meMarker.setLngLat([S.me.lng, S.me.lat]);
     if (firstFix) { firstFix = false; km.flyTo(S.me.lng, S.me.lat, 16); if (S.tab === 'pontos') renderStops(); if (S.tab === 'onibus') renderBuses(true); }
   }, (err) => {
@@ -101,14 +117,24 @@ function maybeSuggestInstall() { if (!isStandalone() && !store.get('installShown
 
 // ---------------- abas ----------------
 document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => selectTab(b.dataset.tab)));
-$('#sheetGrab').onclick = () => selectTab('mapa');
+$('#sheetGrab').onclick = () => closeSheet();
+$('#routeBtn').onclick = () => selectTab('rota');
+// tocar fora fecha janelas
+for (const id of ['#install', '#welcome']) $(id).addEventListener('click', (e) => { if (e.target === e.currentTarget) (id === '#welcome' ? $('#skipGps') : $('#closeInstall')).click(); });
+function closeSheet() {
+  if (!sheet.classList.contains('open')) return;
+  sheet.classList.remove('open'); S.selected = null; S.tab = 'mapa';
+  document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === 'mapa'));
+}
 $('#avatarBtn').onclick = () => selectTab('ajustes');
 
 function selectTab(tab) {
   if (tab === 'local') { startGps(true); if (S.me) km.flyTo(S.me.lng, S.me.lat); return; }
-  S.tab = tab; S.selected = null; km.showRoute(null);
+  S.tab = tab; S.selected = null; S.trip.pick = null; km.showRoute(null);
+  if (tab !== 'rota') km.showTrip(null);
   document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   if (tab === 'mapa') { sheet.classList.remove('open'); km.highlightStops([]); return; }
+  if (tab === 'rota') { km.highlightStops([]); renderPlanner(); }
   if (tab === 'onibus') renderBuses(true);
   if (tab === 'pontos') renderStops();
   if (tab === 'ajustes') renderSettings();
@@ -195,6 +221,126 @@ function showTrajeto(t) {
   const p = trajetoPoly(t);
   km.showRoute(p.coords); km.fitPoints(p.coords, 60);
   toast(`Linha ${t.line.numero} · ${t.headsign || t.sentido}`);
+}
+
+// ---------- traçador de trajetos ----------
+const hhmm = (sec) => { const m = Math.round(((sec % 86400) + 86400) % 86400 / 60); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const mins = (sec) => Math.max(1, Math.round(sec / 60));
+const ICON_WALK = '<svg viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="2"/><path d="m9 21 2.5-6.5L14 17v4M8 11l2.5-3.5h3L16 11l2.5 1M10.5 7.5 9.5 13l2 1.5"/></svg>';
+const ICON_BUS = '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="15" rx="4"/><path d="M4 11h16M8 18v2.5M16 18v2.5"/></svg>';
+let addrCtl = null, addrTimer = null;
+
+function placeLabel(p, fallback) { return p ? p.nome : fallback; }
+function renderPlanner() {
+  const T = S.trip;
+  body.innerHTML = `<h3>Como chegar <small>pela tabela horária</small></h3>
+    <div class="od">
+      <div class="od-row"><i class="dot a"></i><input id="pFrom" type="search" autocomplete="off" placeholder="${S.me ? 'Minha localização' : 'De onde? (digite ou toque no mapa)'}" value="${esc(T.from ? T.from.nome : '')}"></div>
+      <div class="od-row"><i class="dot b"></i><input id="pTo" type="search" autocomplete="off" placeholder="Para onde?" value="${esc(T.to ? T.to.nome : '')}"></div>
+      <button class="swap" id="pSwap" aria-label="Inverter origem e destino"><svg viewBox="0 0 24 24"><path d="M8 4v16M8 20l-3.5-3.5M8 20l3.5-3.5M16 20V4M16 4l-3.5 3.5M16 4l3.5 3.5"/></svg></button>
+    </div>
+    <ul class="list sugg" id="pSugg"></ul>
+    <div id="pRes"></div>`;
+  const from = $('#pFrom'), to = $('#pTo');
+  from.oninput = () => suggest('from', from.value); to.oninput = () => suggest('to', to.value);
+  from.onfocus = () => suggest('from', from.value); to.onfocus = () => suggest('to', to.value);
+  $('#pSwap').onclick = () => { const f = T.from; T.from = T.to; T.to = f; T.results = null; renderPlanner(); };
+  if (S.rede) loadPlaces(S.rede);
+  if (T.results) renderTrips(); else if (T.to) computeTrips(); else to.focus({ preventScroll: true });
+  sheet.classList.add('open');
+}
+
+async function suggest(field, q) {
+  const box = $('#pSugg'); if (!box) return;
+  const ref = S.me || refPoint();
+  const opts = [];
+  if (field === 'from' && S.me) opts.push({ special: 'me', nome: 'Minha localização', sub: 'GPS' });
+  opts.push({ special: 'map', nome: 'Escolher no mapa', sub: 'toque no mapa ou num ponto' });
+  const draw = (extra = []) => {
+    const list = [...opts, ...(q.trim().length >= 2 ? searchPlaces(q, ref, 7) : []), ...extra];
+    box.innerHTML = list.map((p, i) => `<li><button class="item" data-i="${i}">
+      <span class="badge stop">${p.special === 'me' ? '◎' : p.special === 'map' ? '✦' : p.kind === 'ponto' ? ICON_STOP : p.kind === 'endereco' ? '⌂' : '★'}</span>
+      <span class="txt"><div class="t1">${esc(p.nome)}</div><div class="t2">${esc(p.sub || (p.kind === 'ponto' ? 'Ponto de ônibus' : ''))}</div></span>
+      ${p.dist != null && !p.special ? `<span class="end">${fmtDist(p.dist)}</span>` : ''}</button></li>`).join('');
+    box.querySelectorAll('.item').forEach((el) => el.onmousedown = el.onclick = (e) => { e.preventDefault(); choose(field, list[+el.dataset.i]); });
+  };
+  if (S.rede) await loadPlaces(S.rede);
+  draw();
+  clearTimeout(addrTimer); addrCtl?.abort();
+  if (q.trim().length >= 4) addrTimer = setTimeout(async () => {
+    addrCtl = new AbortController();
+    try { const a = await searchAddress(q, addrCtl.signal); if (a.length && document.activeElement?.id === (field === 'from' ? 'pFrom' : 'pTo')) draw(a.slice(0, 4)); } catch { /* sem rede */ }
+  }, 350);
+}
+
+function choose(field, p) {
+  const T = S.trip;
+  if (p.special === 'me') { T.from = null; }
+  else if (p.special === 'map') {
+    T.pick = field; sheet.classList.remove('open');
+    toast(field === 'from' ? 'Toque no mapa para marcar a origem' : 'Toque no mapa para marcar o destino', 3500); return;
+  } else T[field] = { nome: p.nome, lat: p.lat, lng: p.lng };
+  T.results = null; renderPlanner();
+}
+function pickPoint(p) {
+  const T = S.trip, f = T.pick; T.pick = null;
+  T[f] = { nome: p.nome, lat: p.lat, lng: p.lng }; T.results = null;
+  S.tab = 'rota'; renderPlanner();
+}
+
+function computeTrips() {
+  const T = S.trip, res = $('#pRes');
+  const origin = T.from || S.me;
+  if (!origin) { res.innerHTML = `<p class="muted" style="margin:10px 2px">Ative a localização ou digite de onde você sai.</p>` + gpsHint(); bindGpsHint(); return; }
+  if (!S.rede) return;
+  res.innerHTML = '<p class="muted" style="margin:10px 2px">Procurando os melhores ônibus…</p>';
+  setTimeout(() => {
+    const now = cuiabaNow(), o = { lat: origin.lat, lng: origin.lng }, d = { lat: T.to.lat, lng: T.to.lng };
+    let list = plan(S.rede, o, d, { now });
+    // mais opções: repete a busca saindo logo depois do 1º ônibus da melhor opção
+    for (let n = 0; n < 2 && list.filter((j) => j.buses).length < 4; n++) {
+      const last = list.filter((j) => j.buses).sort((a, b) => b.leave - a.leave)[0];
+      if (!last) break;
+      const more = plan(S.rede, o, d, { now, startSec: last.leave + 120 });
+      for (const j of more) if (j.buses && !list.some((x) => x.legs.map(sig).join() === j.legs.map(sig).join() && Math.abs(x.leave - j.leave) < 60)) list.push(j);
+    }
+    // mesma sequência de linhas chegando no mesmo horário = mesma viagem; fica a mais curta
+    const uniq = [];
+    for (const j of list.sort((a, b) => (a.arrive - a.leave) - (b.arrive - b.leave))) {
+      if (!uniq.some((x) => x.legs.map(sig).filter((k) => k !== 'w').join() === j.legs.map(sig).filter((k) => k !== 'w').join() && Math.abs(x.arrive - j.arrive) < 180)) uniq.push(j);
+    }
+    T.results = uniq.sort((a, b) => a.arrive - b.arrive).slice(0, 5); T.sel = 0; T.at = now.sec;
+    renderTrips();
+  }, 30);
+}
+const sig = (l) => (l.type === 'bus' ? l.line.numero : 'w');
+
+function renderTrips() {
+  const T = S.trip, res = $('#pRes'), now = cuiabaNow().sec;
+  if (!T.results.length) { res.innerHTML = empty('Não achei ônibus para esse trajeto agora. Tente outro ponto perto ou mais tarde.'); km.showTrip(null); return; }
+  const chips = (j) => j.legs.map((l) => l.type === 'bus' ? `<span class="leg bus">${ICON_BUS}${esc(l.line.numero)}</span>` : `<span class="leg walk">${ICON_WALK}${mins(l.sec)}</span>`).join('<span class="sep">›</span>');
+  const j = T.results[T.sel];
+  res.innerHTML = `<div class="trips">${T.results.map((x, i) => {
+      const fb = x.legs.find((l) => l.type === 'bus');
+      return `<button class="trip ${i === T.sel ? 'on' : ''}" data-i="${i}">
+        <div class="trip-top"><b>${hhmm(x.leave)} → ${hhmm(x.arrive)}</b><span>${mins(x.arrive - x.leave)} min</span></div>
+        <div class="chips">${chips(x)}</div>
+        <div class="t2">${fb ? `ônibus ${fb.line.numero} passa às ${hhmm(fb.depart)} (em ${mins(fb.depart - now)} min)` : 'só caminhada'}</div>
+      </button>`; }).join('')}</div>
+    <div class="field">Passo a passo</div>
+    <ol class="steps-list">${j.legs.map((l, i) => {
+      if (l.type === 'walk') {
+        const dest = l.end ? (T.to?.nome || 'destino') : `ponto <b>${esc(l.to.nome)}</b>`;
+        return `<li class="walk"><span class="ic">${ICON_WALK}</span><div>Ande <b>${mins(l.sec)} min</b> (${fmtDist(l.dist)}) até ${l.end ? `<b>${esc(dest)}</b>` : dest}<small>${hhmm(l.depart)}${l.start && i === 0 ? ' · saia nesse horário' : ''}</small></div></li>`;
+      }
+      return `<li class="bus"><span class="ic">${ICON_BUS}</span><div>${l.wait > 30 ? `Espere ~${mins(l.wait)} min. ` : ''}Pegue o <span class="badge sm">${esc(l.line.numero)}</span> sentido <b>${esc(l.headsign || l.line.nome)}</b> às <b>${hhmm(l.depart)}</b><small>Desça em <b>${esc(l.toStop.nome)}</b> · ${l.stops} parada${l.stops > 1 ? 's' : ''} · ${mins(l.arrive - l.depart)} min · ${hhmm(l.arrive)}</small></div></li>`;
+    }).join('')}<li class="end"><span class="ic">★</span><div>Chegada prevista <b>${hhmm(j.arrive)}</b><small>Horários da tabela; o ônibus real pode adiantar ou atrasar.</small></div></li></ol>
+    <button class="btn soft" id="pAgain">↻ Atualizar horários</button>`;
+  res.querySelectorAll('.trip').forEach((el) => el.onclick = () => { T.sel = +el.dataset.i; renderTrips(); });
+  $('#pAgain').onclick = computeTrips;
+  km.showTrip(j);
+  const pts = j.legs.flatMap((l) => (l.type === 'bus' ? l.coords : [[l.from.lng, l.from.lat], [l.to.lng, l.to.lat]]));
+  km.fitPoints(pts, 70);
 }
 
 // ---------- ajustes ----------

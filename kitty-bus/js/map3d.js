@@ -318,7 +318,8 @@ export class KittyMap extends EventTarget {
     super();
     this.ch = ch; this.roofMode = roofMode; this.busLayer = new BusLayer();
     this.ready = new Promise((resolve, reject) => {
-      this.map = new maplibregl.Map({ container, style: STYLE_URL, center: CUIABA, zoom: 15.2, pitch: 58, bearing: -18, maxPitch: 75, attributionControl: { compact: true }, fadeDuration: 0 });
+      this.map = new maplibregl.Map({ container, style: STYLE_URL, center: CUIABA, zoom: 15.2, pitch: 58, bearing: -18, maxPitch: 75, attributionControl: false, fadeDuration: 0 });
+      this.map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
       this.map.on('error', (e) => { if (!this._loaded) reject(e.error || e); else console.warn(e.error || e); });
       this.map.on('load', async () => {
         this._loaded = true; addBuildings(this.map); this.addOwnLayers(); this.map.addLayer(this.busLayer);
@@ -328,14 +329,25 @@ export class KittyMap extends EventTarget {
   }
   addOwnLayers() {
     const map = this.map, empty = { type: 'FeatureCollection', features: [] };
-    for (const s of ['kb-stops', 'kb-near', 'kb-route', 'kb-bus-hit']) map.addSource(s, { type: 'geojson', data: empty });
+    for (const s of ['kb-stops', 'kb-near', 'kb-route', 'kb-bus-hit', 'kb-trip', 'kb-trip-pts']) map.addSource(s, { type: 'geojson', data: empty });
     map.addLayer({ id: 'kb-route-casing', type: 'line', source: 'kb-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 11 } });
     map.addLayer({ id: 'kb-route', type: 'line', source: 'kb-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#f14f87', 'line-width': 6, 'line-dasharray': [1.6, 1.1] } });
-    map.addLayer({ id: 'kb-stops', type: 'circle', source: 'kb-stops', minzoom: 13.5, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 3, 18, 7], 'circle-color': '#ff77a4', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2, 'circle-pitch-alignment': 'map' } });
-    map.addLayer({ id: 'kb-near', type: 'symbol', source: 'kb-near', layout: { 'icon-image': 'kb-pin', 'icon-size': 0.55, 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'text-field': ['get', 'nome'], 'text-size': 11, 'text-offset': [0, 0.4], 'text-anchor': 'top', 'text-optional': true, 'text-font': ['Noto Sans Bold'] }, paint: { 'text-halo-width': 1.6 } });
+    // trajeto planejado: ônibus em linha cheia, caminhada pontilhada
+    map.addLayer({ id: 'kb-trip-casing', type: 'line', source: 'kb-trip', filter: ['==', ['get', 'k'], 'bus'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 12 } });
+    map.addLayer({ id: 'kb-trip-bus', type: 'line', source: 'kb-trip', filter: ['==', ['get', 'k'], 'bus'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#f14f87', 'line-width': 7 } });
+    map.addLayer({ id: 'kb-trip-walk', type: 'line', source: 'kb-trip', filter: ['==', ['get', 'k'], 'walk'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5e1631', 'line-width': 4.5, 'line-dasharray': [0.1, 1.9] } });
+    map.addLayer({ id: 'kb-trip-pts', type: 'circle', source: 'kb-trip-pts', filter: ['!=', ['get', 'k'], 'dest'], paint: { 'circle-radius': 7, 'circle-color': '#fff', 'circle-stroke-width': 4, 'circle-stroke-color': '#f14f87', 'circle-pitch-alignment': 'map' } });
+    // pontos de ônibus: abrigo 3D renderizado com a paleta do personagem
+    map.addLayer({ id: 'kb-stops', type: 'symbol', source: 'kb-stops', minzoom: 13.5, layout: { 'icon-image': 'kb-stop', 'icon-anchor': 'bottom', 'icon-size': ['interpolate', ['linear'], ['zoom'], 13.5, 0.26, 15, 0.38, 16.5, 0.55, 18.5, 0.8], 'icon-allow-overlap': ['step', ['zoom'], false, 15.5, true], 'icon-pitch-alignment': 'viewport', 'symbol-z-order': 'viewport-y' } });
+    map.addLayer({ id: 'kb-near', type: 'symbol', source: 'kb-near', layout: { 'icon-image': 'kb-stop', 'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.5, 17, 0.75], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'symbol-z-order': 'viewport-y', 'text-field': ['get', 'nome'], 'text-size': 11, 'text-offset': [0, 0.4], 'text-anchor': 'top', 'text-optional': true, 'text-font': ['Noto Sans Bold'] }, paint: { 'text-halo-width': 1.6 } });
+    map.addLayer({ id: 'kb-trip-dest', type: 'symbol', source: 'kb-trip-pts', filter: ['==', ['get', 'k'], 'dest'], layout: { 'icon-image': 'kb-pin', 'icon-size': 0.6, 'icon-anchor': 'bottom', 'icon-allow-overlap': true } });
     map.addLayer({ id: 'kb-bus-hit', type: 'circle', source: 'kb-bus-hit', paint: { 'circle-radius': 28, 'circle-opacity': 0.001 } });
     const click = (layer, type) => map.on('click', layer, (e) => { const f = e.features?.[0]; if (f) this.dispatchEvent(new CustomEvent(type, { detail: f.properties })); });
     click('kb-stops', 'stopclick'); click('kb-near', 'stopclick'); click('kb-bus-hit', 'busclick');
+    map.on('click', (e) => {
+      const hit = map.queryRenderedFeatures(e.point, { layers: ['kb-stops', 'kb-near', 'kb-bus-hit'] });
+      if (!hit.length) this.dispatchEvent(new CustomEvent('mapclick', { detail: { lng: e.lngLat.lng, lat: e.lngLat.lat } }));
+    });
     for (const l of ['kb-stops', 'kb-near', 'kb-bus-hit']) { map.on('mouseenter', l, () => map.getCanvas().style.cursor = 'pointer'); map.on('mouseleave', l, () => map.getCanvas().style.cursor = ''); }
   }
   async setCharacter(ch, roofMode = this.roofMode) {
@@ -344,10 +356,13 @@ export class KittyMap extends EventTarget {
     paintStyle(map, t);
     const s = (id, p, v) => map.getLayer(id) && map.setPaintProperty(id, p, v);
     s('kb-route', 'line-color', t[600]); s('kb-route-casing', 'line-color', t.dark ? t[900] : '#fff');
-    s('kb-stops', 'circle-color', t[400]); s('kb-stops', 'circle-stroke-color', t.dark ? t[900] : '#fff');
+    s('kb-trip-bus', 'line-color', t[500]); s('kb-trip-casing', 'line-color', t.dark ? t[900] : '#fff');
+    s('kb-trip-walk', 'line-color', t.dark ? t[100] : t[800]); s('kb-trip-pts', 'circle-stroke-color', t[600]);
     s('kb-near', 'text-color', t.label); s('kb-near', 'text-halo-color', t.halo);
     if (map.hasImage('kb-pin')) map.removeImage('kb-pin');
     map.addImage('kb-pin', await pinImage(ch), { pixelRatio: 2 });
+    if (map.hasImage('kb-stop')) map.removeImage('kb-stop');
+    map.addImage('kb-stop', await stopImage(ch), { pixelRatio: 2 });
     await this.busLayer.setCharacter(ch, roofMode);
   }
   setBuses(list) {
@@ -358,6 +373,18 @@ export class KittyMap extends EventTarget {
   setStops(stops) { this.map.getSource('kb-stops')?.setData(fc(stops)); }
   highlightStops(stops) { this.map.getSource('kb-near')?.setData(fc(stops)); }
   showRoute(coords) { this.map.getSource('kb-route')?.setData(coords ? { type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: {} } : { type: 'FeatureCollection', features: [] }); }
+  showTrip(j) {
+    const line = (k, c) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: { k } });
+    const pt = (k, c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { k } });
+    const lines = [], pts = [];
+    for (const l of j?.legs || []) {
+      if (l.type === 'bus') { lines.push(line('bus', l.coords)); pts.push(pt('stop', [l.fromStop.lng, l.fromStop.lat]), pt('stop', [l.toStop.lng, l.toStop.lat])); }
+      else lines.push(line('walk', [[l.from.lng, l.from.lat], [l.to.lng, l.to.lat]]));
+    }
+    if (j) { const last = j.legs[j.legs.length - 1]; pts.push(pt('dest', [last.to.lng, last.to.lat])); }
+    this.map.getSource('kb-trip')?.setData({ type: 'FeatureCollection', features: lines });
+    this.map.getSource('kb-trip-pts')?.setData({ type: 'FeatureCollection', features: pts });
+  }
   flyTo(lng, lat, zoom = 16.3) { this.map.flyTo({ center: [lng, lat], zoom, pitch: 58, speed: 1.2 }); }
   fitPoints(points, pad = 90) {
     if (!points.length) return;
@@ -377,6 +404,58 @@ async function pinImage(ch) {
   g.fillStyle = '#fff'; g.beginPath(); g.arc(48, 44, 28, 0, Math.PI * 2); g.fill();
   g.drawImage(await faceImage(ch, 128), 20, 16, 56, 56);
   return g.getImageData(0, 0, 96, 120);
+}
+
+// Ícone do ponto de ônibus: abrigo 3D (Three.js) com placa da personagem, renderizado uma vez por tema
+export async function stopImage(ch) {
+  const t = ch.theme, W = 224, H = 208;
+  const gl = document.createElement('canvas'); gl.width = W; gl.height = H;
+  const r = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(1); r.setSize(W, H, false);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, new THREE.Color(t[300]), 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(2, 4, 3); scene.add(sun);
+  const OL = new THREE.MeshBasicMaterial({ color: t.dark ? '#120a18' : t[900], side: THREE.BackSide });
+  const add = (geo, color, pos, rot, extra = {}) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, ...extra }));
+    m.position.set(...pos); if (rot) m.rotation.set(...rot); scene.add(m);
+    if (!extra.transparent) { const o = new THREE.Mesh(geo, OL); o.position.copy(m.position); o.rotation.copy(m.rotation); o.scale.setScalar(1.06); scene.add(o); }
+    return m;
+  };
+  const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  const light = t.dark ? t[300] : t[100], frame = t.dark ? t[200] : t[700];
+  add(box(3.6, 0.18, 1.7), light, [0, 0.09, 0]);                                   // calçada
+  for (const x of [-1.55, 1.55]) add(new THREE.CylinderGeometry(0.09, 0.09, 2.3, 12), frame, [x, 1.3, -0.62]); // colunas
+  add(box(3.1, 1.45, 0.06), t[200], [0, 1.05, -0.62], null, { transparent: true, opacity: 0.55 }); // vidro
+  add(box(3.1, 0.1, 0.1), frame, [0, 1.8, -0.62]);
+  const roof = add(box(3.9, 0.32, 1.9), t[500], [0, 2.5, -0.05], [0.12, 0, 0]);       // cobertura
+  add(box(3.92, 0.12, 0.14), '#ffffff', [0, 2.42, 0.9], [0.12, 0, 0]);
+  add(box(0.06, 1.45, 1.0), t[200], [1.55, 1.05, -0.15], null, { transparent: true, opacity: 0.5 }); // vidro lateral             // friso
+  add(box(2.2, 0.12, 0.5), '#ffffff', [0.1, 0.66, -0.32]);                          // banco
+  for (const x of [-0.8, 1.0]) add(box(0.1, 0.48, 0.1), frame, [x, 0.38, -0.32]);
+  add(new THREE.CylinderGeometry(0.09, 0.09, 3.5, 12), frame, [-2.15, 1.75, 0.45]);  // poste da placa
+  // placa redonda com o rosto, virada para a câmera
+  const sign = new THREE.Group(); sign.position.set(-2.15, 3.75, 0.45); sign.rotation.y = 0.75; scene.add(sign);
+  const plateG = new THREE.CylinderGeometry(0.92, 0.92, 0.16, 48);
+  const plate = new THREE.Mesh(plateG, new THREE.MeshLambertMaterial({ color: t[500] })); plate.rotation.x = Math.PI / 2; sign.add(plate);
+  const plateO = new THREE.Mesh(plateG, OL); plateO.rotation.x = Math.PI / 2; plateO.scale.setScalar(1.06); sign.add(plateO);
+  const face = await faceImage(ch, 128);
+  const tex = new THREE.CanvasTexture(face); tex.colorSpace = THREE.SRGBColorSpace;
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.76, 48), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  disc.position.z = 0.09; sign.add(disc);
+  const decal = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 1.22), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  decal.position.z = 0.1; sign.add(decal);
+  void roof;
+  const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
+  cam.position.set(6.4, 5.0, 9.6); cam.lookAt(-0.5, 2.0, 0);
+  r.render(scene, cam);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,0,0,.16)'; g.beginPath(); g.ellipse(W / 2 + 8, H - 22, 74, 10, 0, 0, Math.PI * 2); g.fill();
+  g.drawImage(gl, 0, 4);
+  r.dispose(); r.forceContextLoss();
+  scene.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); tex.dispose();
+  return g.getImageData(0, 0, W, H);
 }
 
 // Vitrine (página de teste dev-vitrine.html): ônibus + boneco de um personagem, fora do mapa
