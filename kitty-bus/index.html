@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-character="kitty">
+<head>
+  <meta charset="utf-8">
+  <title>Kitty Bus</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#ff77a4">
+  <meta name="description" content="Ônibus e pontos perto de você, com a sua personagem favorita ao volante.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon-48.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kitty Bus">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="map" aria-label="Mapa"></div>
+
+  <!-- topo -->
+  <header class="topbar glass">
+    <button class="avatar" id="avatarBtn" aria-label="Trocar personagem"></button>
+    <div class="brand">
+      <strong id="brandName">Kitty Bus</strong>
+      <small id="brandSub">Cuiabá & Várzea Grande</small>
+    </div>
+    <span class="chip" id="modeChip" title="Origem das posições">🕒 Programado</span>
+  </header>
+
+  <!-- painel deslizante -->
+  <section class="sheet glass" id="sheet" aria-live="polite">
+    <button class="grab" id="sheetGrab" aria-label="Recolher painel"></button>
+    <div class="sheet-body" id="sheetBody"></div>
+  </section>
+
+  <!-- barra inferior -->
+  <nav class="tabbar glass" aria-label="Navegação">
+    <button data-tab="mapa" class="on" aria-label="Mapa">
+      <svg viewBox="0 0 24 24"><path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4Zm0 0v13m6-10.5v13"/></svg><span>Mapa</span>
+    </button>
+    <button data-tab="onibus" aria-label="Ônibus perto">
+      <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="15" rx="4"/><path d="M4 11h16M8 18v2.5M16 18v2.5"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/></svg><span>Ônibus</span>
+    </button>
+    <button data-tab="local" class="fab" aria-label="Minha localização">
+      <svg viewBox="0 0 24 24"><path d="M12 21s-7-5.2-7-11a7 7 0 0 1 14 0c0 5.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>
+    </button>
+    <button data-tab="pontos" aria-label="Pontos perto">
+      <svg viewBox="0 0 24 24"><path d="M7 21V3m0 0h9l-2 3.5 2 3.5H7"/><circle cx="7" cy="21" r="1"/></svg><span>Pontos</span>
+    </button>
+    <button data-tab="ajustes" aria-label="Ajustes">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span>Ajustes</span>
+    </button>
+  </nav>
+
+  <!-- boas-vindas / permissão de GPS -->
+  <div class="modal" id="welcome" hidden>
+    <div class="card glass">
+      <img src="img/kitty-van.jpg" alt="" class="hero">
+      <h2>Oi! Vamos achar seu ônibus? 🎀</h2>
+      <p>Para mostrar os pontos e ônibus perto de você, o app precisa da sua localização. Ela fica só no seu celular.</p>
+      <button class="btn primary" id="allowGps">Permitir localização</button>
+      <button class="btn ghost" id="skipGps">Agora não</button>
+    </div>
+  </div>
+
+  <!-- instalar na tela inicial -->
+  <div class="modal" id="install" hidden>
+    <div class="card glass">
+      <h2>Adicionar à tela inicial</h2>
+      <div class="seg" role="tablist">
+        <button data-os="ios" role="tab">iPhone</button>
+        <button data-os="android" role="tab">Android</button>
+      </div>
+      <ol class="steps" data-os="ios">
+        <li>Abra este site no <b>Safari</b>.</li>
+        <li>Toque em <b>Compartilhar</b> <span class="kbd"><svg viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></span> na barra de baixo.</li>
+        <li>Role e toque em <b>Adicionar à Tela de Início</b> <span class="kbd">＋</span>.</li>
+        <li>Toque em <b>Adicionar</b>. Pronto: o ícone aparece junto dos seus apps! 💕</li>
+      </ol>
+      <ol class="steps" data-os="android">
+        <li>Abra este site no <b>Chrome</b>.</li>
+        <li>Toque no botão abaixo, ou no menu <span class="kbd">⋮</span> e em <b>Instalar app</b> / <b>Adicionar à tela inicial</b>.</li>
+        <li>Confirme em <b>Instalar</b>. O app abre em tela cheia, sem a barra do navegador. 💕</li>
+        <button class="btn primary" id="installNow" hidden>Instalar agora</button>
+      </ol>
+      <button class="btn ghost" id="closeInstall">Fechar</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="vendor/maplibre-gl.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
