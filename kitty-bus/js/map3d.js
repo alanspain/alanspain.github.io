@@ -379,7 +379,7 @@ export class KittyMap extends EventTarget {
     const lines = [], pts = [];
     for (const l of j?.legs || []) {
       if (l.type === 'bus') { lines.push(line('bus', l.coords)); pts.push(pt('stop', [l.fromStop.lng, l.fromStop.lat]), pt('stop', [l.toStop.lng, l.toStop.lat])); }
-      else lines.push(line('walk', [[l.from.lng, l.from.lat], [l.to.lng, l.to.lat]]));
+      else lines.push(line('walk', l.route?.coords ? [[l.from.lng, l.from.lat], ...l.route.coords, [l.to.lng, l.to.lat]] : [[l.from.lng, l.from.lat], [l.to.lng, l.to.lat]]));
     }
     if (j) { const last = j.legs[j.legs.length - 1]; pts.push(pt('dest', [last.to.lng, last.to.lat])); }
     this.map.getSource('kb-trip')?.setData({ type: 'FeatureCollection', features: lines });

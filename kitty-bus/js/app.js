@@ -2,7 +2,7 @@ import { CHARACTERS, DEFAULT_CHARACTER, applyTheme, avatarHTML, getCustomArt, se
 import { loadRede, scheduledBuses, nearbyStops, nextArrivals, haversine, trajetoPoly, cuiabaNow, fetchLive } from './data.js';
 import { KittyMap } from './map3d.js';
 import { setupInstall, openInstall, isStandalone } from './install.js';
-import { plan, loadPlaces, searchPlaces, searchAddress } from './planner.js';
+import { plan, loadPlaces, searchPlaces, searchAddress, walkRoute } from './planner.js';
 
 // ---------------- estado ----------------
 const store = {
@@ -27,16 +27,35 @@ const ICON_STOP = '<svg viewBox="0 0 24 24"><path d="M7 21V3m0 0h9l-2 3.5 2 3.5H
 
 // ---------------- altura real da tela (iPhone instalado) ----------------
 // No app instalado o iOS às vezes informa uma altura menor que a tela; compensamos a diferença.
+// Mede onde o "bottom: 0" realmente cai, comparando com a altura física da tela.
+const probe = Object.assign(document.createElement('div'), { style: 'position:fixed;left:0;bottom:0;width:1px;height:1px;pointer-events:none;visibility:hidden' });
+document.body.appendChild(probe);
 function fixViewport() {
+  if (document.documentElement.classList.contains('typing')) return; // teclado aberto: não mede
   let gap = 0;
   if (navigator.standalone === true) {
     const portrait = innerHeight >= innerWidth;
     const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    gap = Math.max(0, Math.min(120, full - innerHeight));
+    gap = Math.max(0, Math.min(100, Math.round(full - probe.getBoundingClientRect().bottom)));
   }
   document.documentElement.style.setProperty('--gap', gap + 'px');
 }
-fixViewport(); addEventListener('resize', () => { fixViewport(); setTimeout(() => km?.map.resize(), 50); });
+fixViewport(); setTimeout(fixViewport, 400); setTimeout(fixViewport, 1500);
+addEventListener('resize', () => { fixViewport(); setTimeout(() => km?.map.resize(), 50); });
+addEventListener('orientationchange', () => setTimeout(fixViewport, 400));
+
+// Teclado: enquanto digita no painel, ele sobe para o topo da tela (o teclado cobre a parte de baixo)
+function setTyping(on) {
+  const h = document.documentElement;
+  if (on) {
+    const vv = window.visualViewport;
+    h.style.setProperty('--vvh', (vv ? vv.height : innerHeight) + 'px');
+    h.classList.add('typing');
+  } else { h.classList.remove('typing'); scrollTo(0, 0); }
+}
+document.addEventListener('focusin', (e) => { if (e.target.matches?.('#sheet input')) setTyping(true); });
+document.addEventListener('focusout', (e) => { if (e.target.matches?.('#sheet input')) setTimeout(() => { if (!document.activeElement?.matches?.('#sheet input')) setTyping(false); }, 120); });
+window.visualViewport?.addEventListener('resize', () => { if (document.documentElement.classList.contains('typing')) document.documentElement.style.setProperty('--vvh', visualViewport.height + 'px'); });
 
 // ---------------- tema ----------------
 function paintChrome() {
@@ -176,7 +195,7 @@ function renderStops() {
   bindGpsHint();
   if (list.length) km.fitPoints([[r.lng, r.lat], ...list.slice(0, 10).map((x) => [x.stop.lng, x.stop.lat])]);
 }
-const shortAddr = (a) => (a || '').split(',').slice(0, 2).join(',');
+const shortAddr = (a) => [...new Set((a || '').split(',').map((x) => x.trim()).filter(Boolean))].slice(0, 2).join(', ');
 const empty = (msg) => `<div class="empty"><div class="face">${avatarHTML(S.ch)}</div><p class="muted">${esc(msg)}</p></div>`;
 
 // ---------- detalhe: parada ----------
@@ -309,7 +328,7 @@ function computeTrips() {
     for (const j of list.sort((a, b) => (a.arrive - a.leave) - (b.arrive - b.leave))) {
       if (!uniq.some((x) => x.legs.map(sig).filter((k) => k !== 'w').join() === j.legs.map(sig).filter((k) => k !== 'w').join() && Math.abs(x.arrive - j.arrive) < 180)) uniq.push(j);
     }
-    T.results = uniq.sort((a, b) => a.arrive - b.arrive).slice(0, 5); T.sel = 0; T.at = now.sec;
+    T.results = uniq.sort((a, b) => a.arrive - b.arrive).slice(0, 5); T.sel = 0; T.view = 'list'; T.at = now.sec;
     renderTrips();
   }, 30);
 }
@@ -318,29 +337,95 @@ const sig = (l) => (l.type === 'bus' ? l.line.numero : 'w');
 function renderTrips() {
   const T = S.trip, res = $('#pRes'), now = cuiabaNow().sec;
   if (!T.results.length) { res.innerHTML = empty('Não achei ônibus para esse trajeto agora. Tente outro ponto perto ou mais tarde.'); km.showTrip(null); return; }
+  if (T.view === 'detail') return renderTripDetail();
   const chips = (j) => j.legs.map((l) => l.type === 'bus' ? `<span class="leg bus">${ICON_BUS}${esc(l.line.numero)}</span>` : `<span class="leg walk">${ICON_WALK}${mins(l.sec)}</span>`).join('<span class="sep">›</span>');
-  const j = T.results[T.sel];
   res.innerHTML = `<div class="trips">${T.results.map((x, i) => {
       const fb = x.legs.find((l) => l.type === 'bus');
-      return `<button class="trip ${i === T.sel ? 'on' : ''}" data-i="${i}">
+      return `<button class="trip" data-i="${i}">
         <div class="trip-top"><b>${hhmm(x.leave)} → ${hhmm(x.arrive)}</b><span>${mins(x.arrive - x.leave)} min</span></div>
         <div class="chips">${chips(x)}</div>
-        <div class="t2">${fb ? `ônibus ${fb.line.numero} passa às ${hhmm(fb.depart)} (em ${mins(fb.depart - now)} min)` : 'só caminhada'}</div>
+        <div class="t2">${fb ? `ônibus ${esc(fb.line.numero)} passa às ${hhmm(fb.depart)} (em ${mins(fb.depart - now)} min) no ponto ${esc(fb.fromStop.nome)}` : 'só caminhada'}</div>
+        <div class="more">Ver passo a passo ›</div>
       </button>`; }).join('')}</div>
-    <div class="field">Passo a passo</div>
-    <ol class="steps-list">${j.legs.map((l, i) => {
-      if (l.type === 'walk') {
-        const dest = l.end ? (T.to?.nome || 'destino') : `ponto <b>${esc(l.to.nome)}</b>`;
-        return `<li class="walk"><span class="ic">${ICON_WALK}</span><div>Ande <b>${mins(l.sec)} min</b> (${fmtDist(l.dist)}) até ${l.end ? `<b>${esc(dest)}</b>` : dest}<small>${hhmm(l.depart)}${l.start && i === 0 ? ' · saia nesse horário' : ''}</small></div></li>`;
-      }
-      return `<li class="bus"><span class="ic">${ICON_BUS}</span><div>${l.wait > 30 ? `Espere ~${mins(l.wait)} min. ` : ''}Pegue o <span class="badge sm">${esc(l.line.numero)}</span> sentido <b>${esc(l.headsign || l.line.nome)}</b> às <b>${hhmm(l.depart)}</b><small>Desça em <b>${esc(l.toStop.nome)}</b> · ${l.stops} parada${l.stops > 1 ? 's' : ''} · ${mins(l.arrive - l.depart)} min · ${hhmm(l.arrive)}</small></div></li>`;
-    }).join('')}<li class="end"><span class="ic">★</span><div>Chegada prevista <b>${hhmm(j.arrive)}</b><small>Horários da tabela; o ônibus real pode adiantar ou atrasar.</small></div></li></ol>
     <button class="btn soft" id="pAgain">↻ Atualizar horários</button>`;
-  res.querySelectorAll('.trip').forEach((el) => el.onclick = () => { T.sel = +el.dataset.i; renderTrips(); });
+  res.querySelectorAll('.trip').forEach((el) => el.onclick = () => { T.sel = +el.dataset.i; T.view = 'detail'; renderTripDetail(); });
   $('#pAgain').onclick = computeTrips;
+  showTripOnMap(T.results[0]);
+}
+
+function showTripOnMap(j) {
   km.showTrip(j);
-  const pts = j.legs.flatMap((l) => (l.type === 'bus' ? l.coords : [[l.from.lng, l.from.lat], [l.to.lng, l.to.lat]]));
+  const pts = j.legs.flatMap(legCoords);
   km.fitPoints(pts, 70);
+}
+const legCoords = (l) => (l.type === 'bus' ? l.coords : l.route?.coords || [[l.from.lng, l.from.lat], [l.to.lng, l.to.lat]]);
+
+// tela de detalhes de uma opção: cada trecho explicado, com ruas e paradas
+function renderTripDetail() {
+  const T = S.trip, j = T.results[T.sel], now = cuiabaNow().sec;
+  const origemNome = T.from?.nome || 'sua localização', destNome = T.to?.nome || 'destino';
+  const nBus = j.legs.filter((l) => l.type === 'bus');
+  const walkMinTotal = mins(j.legs.filter((l) => l.type === 'walk').reduce((a, l) => a + l.sec, 0));
+  const turns = (l) => l.route ? `<ol class="turns">${l.route.steps.map((st) => `<li><em>${st.text}</em><span>${fmtDist(st.dist)}</span></li>`).join('')}</ol>`
+    : l.routeErr ? `<p class="muted turns-note">Siga a linha pontilhada no mapa.</p>` : `<p class="muted turns-note">Carregando o caminho pelas ruas…</p>`;
+  const items = [];
+  j.legs.forEach((l, i) => {
+    if (l.type === 'walk') {
+      const alvo = l.end ? `<b>${esc(destNome)}</b>` : `o ponto <b>${esc(l.to.nome)}</b>`;
+      const de = l.start ? `de ${esc(origemNome)} ` : `do ponto ${esc(l.from.nome)} `;
+      items.push(`<li class="walk" data-leg="${i}"><span class="ic">${ICON_WALK}</span><div>
+        <div class="st">Ande <b>${mins(l.sec)} min</b> (${fmtDist(l.route?.dist || l.dist)}) ${l.start || !l.end ? '' : de}até ${alvo}</div>
+        <small>${l.start ? `Saia às <b>${hhmm(l.depart)}</b> · ` : ''}chega às ${hhmm(l.arrive)}</small>
+        ${l.dist > 25 ? turns(l) : ''}</div></li>`);
+      return;
+    }
+    const t = l.trajeto;
+    if (l.wait > 30) items.push(`<li class="wait" data-leg="${i}"><span class="ic">⏱</span><div><div class="st">Espere <b>~${mins(l.wait)} min</b> no ponto <b>${esc(l.fromStop.nome)}</b></div><small>O ${esc(l.line.numero)} está previsto para ${hhmm(l.depart)} (em ${mins(l.depart - now)} min)</small></div></li>`);
+    const paradas = t.stopsIdx.slice(l.board, l.alight + 1).map((si, k) => {
+      const st = S.rede.stops[si], hora = hhmm(l.depart + (t.times[l.board + k] - t.times[l.board]));
+      return `<li class="${k === 0 ? 'first' : k === l.alight - l.board ? 'last' : ''}"><span>${hora}</span>${esc(st?.nome || '')}</li>`;
+    }).join('');
+    items.push(`<li class="bus" data-leg="${i}"><span class="ic">${ICON_BUS}</span><div>
+      <div class="st">Pegue a linha <span class="badge sm">${esc(l.line.numero)}</span> <b>${esc(l.line.nome)}</b></div>
+      <small>Sentido <b>${esc(l.headsign || t.sentido)}</b> · embarque às <b>${hhmm(l.depart)}</b> no ponto ${esc(l.fromStop.nome)}</small>
+      <details class="stops-det"><summary>${l.stops} parada${l.stops > 1 ? 's' : ''} · ${mins(l.arrive - l.depart)} min de viagem</summary><ol class="stoplist">${paradas}</ol></details></div></li>`);
+    items.push(`<li class="alight" data-leg="${i}"><span class="ic">⬇</span><div><div class="st">Desça no ponto <b>${esc(l.toStop.nome)}</b></div>
+      <small>Por volta das ${hhmm(l.arrive)} · é a ${l.stops}ª parada depois do embarque${l.toStop.endereco ? ' · ' + esc(shortAddr(l.toStop.endereco)) : ''}</small></div></li>`);
+  });
+  items.push(`<li class="end"><span class="ic">★</span><div><div class="st">Você chegou em <b>${esc(destNome)}</b></div><small>Chegada prevista ${hhmm(j.arrive)}</small></div></li>`);
+
+  body.innerHTML = `<div class="trip-head"><button class="back" id="tBack" aria-label="Voltar às opções">‹ Opções</button>
+      <div class="trip-sum"><b>${hhmm(j.leave)} → ${hhmm(j.arrive)}</b><span>${mins(j.arrive - j.leave)} min</span></div></div>
+    <p class="muted trip-sub">${esc(origemNome)} → ${esc(destNome)} · ${nBus.length ? `${nBus.length} ônibus (${nBus.map((l) => esc(l.line.numero)).join(' + ')})` : 'a pé'} · ${walkMinTotal} min andando</p>
+    <ol class="steps-list detail">${items.join('')}</ol>
+    <p class="muted" style="margin:4px 2px 0;font-size:12px">Horários da tabela oficial; o ônibus real pode adiantar ou atrasar. Toque num passo para vê-lo no mapa.</p>`;
+  $('#tBack').onclick = () => { T.view = 'list'; renderPlanner(); };
+  body.querySelectorAll('.steps-list.detail > li[data-leg]').forEach((el) => el.onclick = (e) => {
+    if (e.target.closest('details')) return;
+    const l = j.legs[+el.dataset.leg];
+    if (el.classList.contains('alight')) km.flyTo(l.toStop.lng, l.toStop.lat, 17.2);
+    else if (el.classList.contains('wait')) km.flyTo(l.fromStop.lng, l.fromStop.lat, 17.2);
+    else km.fitPoints(legCoords(l), 60);
+  });
+  sheet.classList.add('open'); sheet.querySelector('.sheet-body').scrollTop = 0;
+  showTripOnMap(j);
+  // busca o caminho a pé pelas ruas de cada trecho de caminhada
+  for (const l of j.legs) {
+    if (l.type !== 'walk' || l.route || l.routeErr || l.dist <= 25 || l._loading) continue;
+    l._loading = true;
+    walkRoute(l.from, l.to).then((r) => {
+      l.route = r;
+      // tempo pela distância real nas ruas: na ida, sai mais cedo; no fim, chega mais tarde
+      const sec = r.dist * 1.0 / 1.2;
+      if (l.start) { l.sec = sec; l.arrive = l.depart + sec; const fb = j.legs.find((x) => x.type === 'bus'); if (fb) { const lead = Math.max(0, fb.depart - l.arrive - 90); l.depart += lead; l.arrive += lead; fb.wait = fb.depart - l.arrive; } j.leave = l.depart; }
+      else if (l.end) { l.sec = sec; l.arrive = l.depart + sec; j.arrive = l.arrive; }
+    }).catch(() => { l.routeErr = true; }).finally(() => {
+      l._loading = false;
+      if (S.tab === 'rota' && T.view === 'detail' && T.results?.[T.sel] === j) {
+        const sc = sheet.querySelector('.sheet-body').scrollTop; renderTripDetail(); sheet.querySelector('.sheet-body').scrollTop = sc;
+      }
+    });
+  }
 }
 
 // ---------- ajustes ----------

@@ -11,7 +11,7 @@
   --font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: calc(100% + var(--gap)); overflow: hidden; background: var(--p50); color: var(--ink); font-family: var(--font); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--p50); color: var(--ink); font-family: var(--font); }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 #map { position: fixed; top: 0; left: 0; right: 0; bottom: calc(-1 * var(--gap)); }
 
@@ -192,6 +192,35 @@ input[type=url]:focus { outline: 3px solid var(--p200); }
 .steps-list li.bus .ic { background: var(--p500); color: #fff; }
 .steps-list .ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .steps-list small { display: block; font-size: 12px; color: color-mix(in srgb, var(--ink) 60%, transparent); margin-top: 2px; }
+.trip .more { margin-top: 6px; font-size: 12px; font-weight: 800; color: var(--p600); }
+.trip-head { display: flex; align-items: center; gap: 10px; margin: 2px 0 4px; }
+.trip-head .back { padding: 8px 12px; border-radius: 12px; background: var(--p100); color: var(--p700); font-weight: 800; font-size: 14px; flex: none; }
+.trip-sum { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.trip-sum b { font-size: 18px; }
+.trip-sum span { font-weight: 800; color: var(--p600); }
+.trip-sub { margin: 0 2px 12px; }
+.steps-list.detail li { cursor: pointer; }
+.steps-list .st { font-size: 14.5px; }
+.steps-list li.wait .ic, .steps-list li.alight .ic { background: var(--p200); color: var(--p800); font-size: 15px; }
+.steps-list li.alight::before { border-left: 3px dotted var(--p300); }
+.turns { margin: 8px 0 2px; padding: 8px 10px; list-style: none; border-radius: 12px; background: color-mix(in srgb, var(--p100) 60%, var(--surface)); font-size: 13px; }
+.turns li { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0 !important; border-bottom: 1px dashed var(--p200); }
+.turns li::before { display: none; }
+.turns li:last-child { border-bottom: 0; }
+.turns li em { font-style: normal; flex: 1; min-width: 0; }
+.turns li span { flex: none; color: color-mix(in srgb, var(--ink) 55%, transparent); font-weight: 700; font-size: 12px; }
+.turns-note { margin: 6px 0 0; font-size: 12px; }
+.stops-det { margin-top: 6px; }
+.stops-det summary { cursor: pointer; font-weight: 800; font-size: 13px; color: var(--p600); }
+.stoplist { list-style: none; margin: 6px 0 0; padding: 0 0 0 8px; border-left: 3px solid var(--p300); font-size: 13px; }
+.stoplist li { display: flex; gap: 8px; padding: 3px 0 3px 6px !important; position: relative; }
+.stoplist li::before { content: ""; position: absolute; left: -7px !important; top: 9px !important; bottom: auto !important; width: 8px; height: 8px; border-radius: 50%; background: var(--surface); border: 2px solid var(--p500) !important; }
+.stoplist li span { flex: none; width: 40px; color: color-mix(in srgb, var(--ink) 55%, transparent); font-weight: 700; }
+.stoplist li.first, .stoplist li.last { font-weight: 800; color: var(--p700); }
+.stoplist li.first::before, .stoplist li.last::before { background: var(--p500); }
+html[data-dark="1"] .turns { background: color-mix(in srgb, var(--surface) 80%, var(--p600)); }
+html[data-dark="1"] .stoplist li.first, html[data-dark="1"] .stoplist li.last, html[data-dark="1"] .trip .more, html[data-dark="1"] .stops-det summary, html[data-dark="1"] .trip-sum span { color: var(--accent); }
+html[data-dark="1"] .trip-head .back { background: color-mix(in srgb, var(--p500) 30%, transparent); color: var(--p100); }
 .badge.sm { display: inline-grid; min-width: 0; height: 22px; padding: 0 7px; font-size: 13px; border-radius: 8px; vertical-align: middle; }
 
 /* tema escuro (Kuromi) */
@@ -210,5 +239,8 @@ html[data-dark="1"] .char { background: color-mix(in srgb, var(--surface) 80%, v
 html[data-dark="1"] .item .end, html[data-dark="1"] .char.on::after { color: var(--accent); }
 
 .maplibregl-ctrl-attrib { font-size: 10px; }
+/* digitando: painel no topo, acima do teclado */
+html.typing .sheet { top: calc(var(--safe-t) + 8px); bottom: auto; max-height: calc(var(--vvh, 60vh) - var(--safe-t) - 16px); z-index: 8; transition: none; }
+html.typing .tabbar, html.typing .topbar { visibility: hidden; }
 .maplibregl-ctrl-bottom-left { bottom: calc(var(--bot) + 76px); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

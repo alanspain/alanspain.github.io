@@ -220,3 +220,43 @@ export async function searchAddress(q, signal) {
     return { nome, sub, lat, lng, kind: 'endereco' };
   }).filter((p) => p.nome);
 }
+
+// ---------- caminhada pelas ruas (OSRM a pé, servidor público da FOSSGIS) ----------
+const walkCache = new Map();
+const DIRS = { left: 'à esquerda', right: 'à direita', 'slight left': 'levemente à esquerda', 'slight right': 'levemente à direita', 'sharp left': 'acentuadamente à esquerda', 'sharp right': 'acentuadamente à direita', straight: 'em frente', uturn: 'e retorne' };
+const CARD = (b) => ['norte', 'nordeste', 'leste', 'sudeste', 'sul', 'sudoeste', 'oeste', 'noroeste'][Math.round(b / 45) % 8];
+function stepText(s, i) {
+  const m = s.maneuver || {}, rua = s.name ? `<b>${escH(s.name)}</b>` : '', dir = DIRS[m.modifier] || '';
+  if (m.type === 'depart') return rua ? `Saia sentido ${CARD(m.bearing_after || 0)} pela ${rua}` : `Saia sentido ${CARD(m.bearing_after || 0)}`;
+  if (m.type === 'arrive') return null;
+  if (m.type === 'roundabout' || m.type === 'rotary') return `Na rotatória, pegue a ${m.exit || 1}ª saída${rua ? ' para a ' + rua : ''}`;
+  if (m.modifier === 'straight' || m.type === 'new name' || m.type === 'continue') return rua ? `Continue pela ${rua}` : 'Continue em frente';
+  if (m.type === 'end of road' || m.type === 'turn' || m.type === 'fork' || m.type === 'merge' || m.type === 'on ramp' || m.type === 'off ramp')
+    return `Vire ${dir}${rua ? ' na ' + rua : ''}`;
+  return rua ? `Siga ${dir} pela ${rua}` : `Siga ${dir}`.trim();
+}
+const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export async function walkRoute(a, b) {
+  const key = [a.lng, a.lat, b.lng, b.lat].map((v) => v.toFixed(5)).join(',');
+  if (walkCache.has(key)) return walkCache.get(key);
+  const p = (async () => {
+    const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&steps=true`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(9000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const r = (await res.json()).routes?.[0];
+    if (!r) throw new Error('sem rota');
+    const steps = [];
+    for (const [i, s] of (r.legs?.[0]?.steps || []).entries()) {
+      const text = stepText(s, i);
+      if (!text) continue;
+      const prev = steps[steps.length - 1];
+      if (prev && s.distance < 8 && !s.name) { prev.dist += s.distance; continue; } // junta pedacinhos sem nome
+      steps.push({ text, dist: s.distance });
+    }
+    return { coords: r.geometry.coordinates, dist: r.distance, sec: r.duration, steps };
+  })();
+  walkCache.set(key, p);
+  p.catch(() => walkCache.delete(key));
+  return p;
+}
