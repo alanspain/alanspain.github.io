@@ -1,7 +1,7 @@
 // Mapa 3D: MapLibre (vetorial, inclinado, prédios extrudados) + Three.js (ônibus e bonecos 3D).
 import * as THREE from '../vendor/three.module.js';
 import { faceImage, getCustomArt } from './characters.js';
-import { buildFigure } from './figures.js';
+import { buildFigure, animateWalker } from './figures.js';
 
 const maplibregl = window.maplibregl;
 export const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
@@ -251,12 +251,64 @@ class BusLayer {
       }
       return { group: mergeByMaterial(tpl), top };
     };
+    this._toon = toon; this._olMat = olMat;
+    this.buildWalker();
     const lo = make('lo'), hi = make('hi');
     this.templates = { lo: lo.group, hi: hi.group }; this.template = lo.group; this.figureTop = lo.top;
     this.standeeTex = this.useStandee ? faceTex : null;
     for (const it of this.items.values()) { this.scene.remove(it.group); this.scene.remove(it.bb); }
     this.items.clear();
     this.map?.triggerRepaint();
+  }
+  // ---- bonequinho do guia (anda saltitando; no ônibus vira o ônibus com a personagem no teto) ----
+  buildWalker() {
+    if (this.walkerObj) { this.scene?.remove(this.walkerObj.root); }
+    const ch = this.ch, root = new THREE.Group();
+    const fig = buildFigure(ch.id, 'hi', this._toon, this._olMat, ch.outline || OUTLINE, { pose: 'walk' });
+    const H = fig.userData.height || 3;
+    const inner = new THREE.Group(); inner.add(fig);
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.1, 32), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.22, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02;
+    root.add(shadow); root.add(inner); root.visible = false;
+    this.walkerObj = { root, inner, shadow, H, bus: null, fig, phase: 0, blend: 0, heading: null, lastT: performance.now() };
+    this.scene?.add(root);
+  }
+  setWalker(w) {
+    this.walker = w;
+    if (!this.walkerObj && this.scene && this._toon) this.buildWalker();
+    if (this.walkerObj && !this.walkerObj.root.parent && this.scene) this.scene.add(this.walkerObj.root);
+    this.map?.triggerRepaint();
+  }
+  renderWalker(k, mpp) {
+    const W = this.walkerObj, w = this.walker;
+    if (!W) return false;
+    if (!w) { W.root.visible = false; if (W.bus) W.bus.visible = false; return false; }
+    const mc = maplibregl.MercatorCoordinate.fromLngLat([w.lng, w.lat], 0);
+    const x = (mc.x - this.ref.x) / this.unit, zz = (mc.y - this.ref.y) / this.unit;
+    if (w.mode === 'bus') {
+      W.root.visible = false;
+      if (!W.bus) { W.bus = this.templates.hi.clone(); this.scene.add(W.bus); }
+      W.bus.visible = true; W.bus.position.set(x, 0, zz); W.bus.rotation.y = -w.heading * Math.PI / 180; W.bus.scale.setScalar(k * 1.35);
+      return true;
+    }
+    if (W.bus) W.bus.visible = false;
+    W.root.visible = true;
+    const now = performance.now(), dt = Math.min(0.1, (now - W.lastT) / 1000); W.lastT = now;
+    const kw = Math.max(0.6, 78 * mpp / W.H);
+    W.root.position.set(x, 0, zz); W.root.scale.setScalar(kw);
+    // vira suavemente para a direção do caminho (figuras olham para -z, como o ônibus)
+    if (W.heading == null) W.heading = w.heading || 0;
+    const dh = (((w.heading || 0) - W.heading + 540) % 360) - 180; W.heading += dh * Math.min(1, dt * 6);
+    W.root.rotation.y = -W.heading * Math.PI / 180;
+    // andando ↔ parado com transição suave; o passo avança conforme a velocidade
+    const moving = w.mode === 'walk' && (w.speed ?? 1) > 0.15;
+    W.blend += ((moving ? 1 : 0) - W.blend) * Math.min(1, dt * 5);
+    const cadence = Math.min(2.6, Math.max(1.5, 1.4 + (w.speed ?? 1.25) * 0.4));   // passos por segundo
+    W.phase += dt * cadence * Math.PI * W.blend;
+    if (W.blend < 0.02) W.phase += (Math.round(W.phase / Math.PI) * Math.PI - W.phase) * Math.min(1, dt * 6); // para com os pés juntos
+    animateWalker(W.fig, W.phase, W.blend, now / 1000);
+    W.shadow.scale.setScalar(1 - Math.abs(Math.sin(W.phase)) * 0.08 * W.blend);
+    return true;
   }
   setBuses(list) {
     if (!this.template || !this.scene) return;
@@ -302,6 +354,7 @@ class BusLayer {
       it.bb.position.set(x, 0, zz); it.bb.scale.setScalar(k);
       for (const p of it.bb.children) p.rotation.set(tilt, yaw, 0, 'YXZ');
     }
+    if (this.renderWalker(k, mpp)) animating = true;
     const m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
     const l = new THREE.Matrix4().makeTranslation(this.ref.x, this.ref.y, this.ref.z).scale(new THREE.Vector3(this.unit, -this.unit, this.unit)).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
     this.camera.projectionMatrix = m.multiply(l);
@@ -384,6 +437,16 @@ export class KittyMap extends EventTarget {
     if (j) { const last = j.legs[j.legs.length - 1]; pts.push(pt('dest', [last.to.lng, last.to.lat])); }
     this.map.getSource('kb-trip')?.setData({ type: 'FeatureCollection', features: lines });
     this.map.getSource('kb-trip-pts')?.setData({ type: 'FeatureCollection', features: pts });
+  }
+  setWalker(w) { this.busLayer.setWalker(w); }
+  setGuideMode(on) {
+    try { this.map.setPaintProperty('kb-buildings', 'fill-extrusion-opacity', on ? 0.28 : 0.9); } catch { /* */ }
+    if (on) this.setBuses([]);
+  }
+  // trajeto restante (o que já foi andado some: "papando as léguas")
+  showTripLines(lines, pts) {
+    this.map.getSource('kb-trip')?.setData({ type: 'FeatureCollection', features: lines.map(([k, c]) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: { k } })) });
+    if (pts) this.map.getSource('kb-trip-pts')?.setData({ type: 'FeatureCollection', features: pts.map(([k, c]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { k } })) });
   }
   flyTo(lng, lat, zoom = 16.3) { this.map.flyTo({ center: [lng, lat], zoom, pitch: 58, speed: 1.2 }); }
   fitPoints(points, pad = 90) {

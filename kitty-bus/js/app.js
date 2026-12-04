@@ -3,6 +3,7 @@ import { loadRede, scheduledBuses, nearbyStops, nextArrivals, haversine, trajeto
 import { KittyMap } from './map3d.js';
 import { setupInstall, openInstall, isStandalone } from './install.js';
 import { plan, loadPlaces, searchPlaces, searchAddress, walkRoute } from './planner.js';
+import { Guide } from './guide.js';
 
 // ---------------- estado ----------------
 const store = {
@@ -27,21 +28,28 @@ const ICON_STOP = '<svg viewBox="0 0 24 24"><path d="M7 21V3m0 0h9l-2 3.5 2 3.5H
 
 // ---------------- altura real da tela (iPhone instalado) ----------------
 // No app instalado o iOS às vezes informa uma altura menor que a tela; compensamos a diferença.
-// No app instalado, o iOS deixa a página mais baixa que a tela física (sobra uma faixa vazia embaixo).
-// Esticamos html/body nessa diferença; ela é medida uma vez (e de novo ao girar a tela) para não oscilar.
-function fixViewport() {
+// Tamanho da tela pelos dados do próprio aparelho (screen.*), atualizado ao girar ou redimensionar.
+// No iPhone instalado, o iOS informa uma janela menor que a tela; aí usamos a altura física da tela.
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandaloneNow = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function fitScreen() {
   const h = document.documentElement;
-  if (navigator.standalone !== true) { h.style.setProperty('--gap', '0px'); return; }
-  h.style.setProperty('--gap', '0px');
-  const portrait = innerHeight >= innerWidth;
-  const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-  const gap = Math.max(0, Math.min(100, Math.round(full - innerHeight)));
-  h.style.setProperty('--gap', gap + 'px');
-  setTimeout(() => km?.map.resize(), 60);
+  if (h.classList.contains('typing')) return;
+  const portrait = matchMedia('(orientation: portrait)').matches;
+  const sw = screen.width, sh = screen.height;
+  const fullH = portrait ? Math.max(sw, sh) : Math.min(sw, sh), fullW = portrait ? Math.min(sw, sh) : Math.max(sw, sh);
+  const appH = isIOS && isStandaloneNow() ? fullH : innerHeight;
+  h.style.setProperty('--app-h', appH + 'px');
+  h.style.setProperty('--app-w', (isIOS && isStandaloneNow() ? fullW : innerWidth) + 'px');
+  const w = Math.min(innerWidth, isIOS && isStandaloneNow() ? fullW : innerWidth);
+  h.dataset.size = w < 360 ? 'compact' : w >= 700 ? 'wide' : 'regular';
+  h.dataset.orient = portrait ? 'portrait' : 'landscape';
+  setTimeout(() => km?.map.resize(), 80);
 }
-fixViewport();
-addEventListener('orientationchange', () => setTimeout(fixViewport, 500));
-addEventListener('resize', () => setTimeout(() => km?.map.resize(), 60));
+fitScreen();
+addEventListener('resize', fitScreen);
+addEventListener('orientationchange', () => { setTimeout(fitScreen, 250); setTimeout(fitScreen, 800); });
+matchMedia('(display-mode: standalone)').addEventListener?.('change', fitScreen);
 
 // Teclado: enquanto digita no painel, ele sobe para o topo da tela (o teclado cobre a parte de baixo)
 function setTyping(on) {
@@ -98,7 +106,7 @@ function tick() {
   for (const b of all) { b.dist = haversine(ref.lat, ref.lng, b.lat, b.lng); b.distView = haversine(c.lat, c.lng, b.lat, b.lng); }
   S.buses = all;
   const onMap = all.filter((b) => b.distView < 4500).sort((a, b) => a.distView - b.distView).slice(0, 70);
-  km.setBuses(onMap);
+  if (!guide) km.setBuses(onMap);
   if (S.tab === 'onibus' && !S.selected) renderBuses(false);
 }
 
@@ -396,9 +404,11 @@ function renderTripDetail() {
   body.innerHTML = `<div class="trip-head"><button class="back" id="tBack" aria-label="Voltar às opções">‹ Opções</button>
       <div class="trip-sum"><b>${hhmm(j.leave)} → ${hhmm(j.arrive)}</b><span>${mins(j.arrive - j.leave)} min</span></div></div>
     <p class="muted trip-sub">${esc(origemNome)} → ${esc(destNome)} · ${nBus.length ? `${nBus.length} ônibus (${nBus.map((l) => esc(l.line.numero)).join(' + ')})` : 'a pé'} · ${walkMinTotal} min andando</p>
+    <button class="btn primary guide-start" id="tGuide">▶ Iniciar guia com ${esc(S.ch.name)}</button>
     <ol class="steps-list detail">${items.join('')}</ol>
     <p class="muted" style="margin:4px 2px 0;font-size:12px">Horários da tabela oficial; o ônibus real pode adiantar ou atrasar. Toque num passo para vê-lo no mapa.</p>`;
   $('#tBack').onclick = () => { T.view = 'list'; renderPlanner(); };
+  $('#tGuide').onclick = () => startGuide(j);
   body.querySelectorAll('.steps-list.detail > li[data-leg]').forEach((el) => el.onclick = (e) => {
     if (e.target.closest('details')) return;
     const l = j.legs[+el.dataset.leg];
@@ -425,6 +435,22 @@ function renderTripDetail() {
       }
     });
   }
+}
+
+// ---------- guia passo a passo ----------
+let guide = null;
+function startGuide(j) {
+  const T = S.trip;
+  if (!S.me && store.get('gps', false)) startGps(false);
+  sheet.classList.remove('open');
+  guide = new Guide({
+    km, getMe: () => S.me, getRede: () => S.rede, stopName: (i) => S.rede.stops[i]?.nome || '',
+    hhmm, fmtDist, esc, toast, charName: () => S.ch.name,
+    clock: (sec) => (sec >= 90 ? `${Math.round(sec / 60)} min` : `${Math.max(0, Math.round(sec))} s`),
+    vibrate: (p) => { try { navigator.vibrate?.(p); } catch { /* */ } },
+    onStop: (jj) => { guide = null; S.tab = 'rota'; T.view = 'detail'; if (jj && !T.results.includes(jj)) { T.results.unshift(jj); T.sel = 0; } renderPlanner(); }
+  });
+  guide.start(j, T.to, T.from?.nome || 'sua localização');
 }
 
 // ---------- ajustes ----------

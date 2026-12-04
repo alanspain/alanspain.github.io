@@ -68,6 +68,20 @@ class Kit {
 
 // corpo sentado padrão: tronco, pernas para a frente, braço esquerdo apoiado e direito acenando
 function seated(k, { body, limbs, arm = limbs, hand = limbs, trunk = [0.8, 0.78, 0.7], dress = null, feet = limbs, waveArm = true }) {
+  if (k.pose === 'walk' && !k.walkLegs) {
+    // em pé (proporção chibi): tronco redondinho, braços curtos em articulação no ombro
+    if (dress) k.p(k.G.lathe(dress.profile), dress.color, [0, 0.32, 0], [1.08, 0.96, 1.08], [0, 0, 0], { ol: true });
+    else k.s(body, [0, 0.88, 0], [trunk[0] * 1.1, trunk[1] * 0.98, trunk[2]], [0, 0, 0], { ol: true });
+    k.walkLegs = { limbs, feet };
+    k.arms = [];
+    for (const sd of [-1, 1]) {
+      const g = new THREE.Group(); g.position.set(sd * 0.66, 1.28, 0); k.root.add(g);
+      k.limb(arm, [0, 0, 0], [sd * 0.2, -0.36, 0], 0.24, { ol: true, parent: g });
+      k.s(hand, [sd * 0.23, -0.44, -0.02], [0.27, 0.26, 0.27], [0, 0, 0], { ol: true, parent: g });
+      k.arms.push(g);
+    }
+    return;
+  }
   if (dress) k.p(k.G.lathe(dress.profile), dress.color, [0, 0.32, 0], [1, 1, 1], [0, 0, 0], { ol: true });
   else k.s(body, [0, 0.9, 0], trunk, [0, 0, 0], { ol: true });
   for (const s of [-1, 1]) { k.limb(limbs, [s * 0.34, 0.42, -0.15], [s * 0.36, 0.38, -0.78], 0.25); k.s(feet, [s * 0.37, 0.4, -0.92], [0.27, 0.25, 0.3], [0, 0, 0], { ol: true }); }
@@ -282,9 +296,55 @@ const BUILD = {
   }
 };
 
-export function buildFigure(id, level, mat, outlineMat, outlineColor) {
+export function buildFigure(id, level, mat, outlineMat, outlineColor, opts = {}) {
   const k = new Kit(geoKit(level), mat, outlineColor, outlineMat);
+  if (opts.pose === 'walk' && !NO_WALK.has(id)) k.pose = 'walk';
   const height = BUILD[id](k);
-  k.root.userData.height = height;
-  return k.root;
+  if (!k.walkLegs) { k.root.userData.height = height; return k.root; }
+  // monta a figura em pé: pernas curtinhas e gordinhas (chibi), com articulação no quadril
+  const LEG = 0.27, outer = new THREE.Group();
+  const body = new THREE.Group(); body.position.y = LEG; body.add(k.root); outer.add(body);
+  const legs = [];
+  for (const sd of [-1, 1]) {
+    const hip = LEG + 0.36;
+    const g = new THREE.Group(); g.position.set(sd * 0.34, hip, 0.02); outer.add(g);
+    k.limb(k.walkLegs.limbs, [0, 0, 0], [0, -(hip - 0.28), 0], 0.3, { ol: true, parent: g });
+    k.s(k.walkLegs.feet, [0, -(hip - 0.2), -0.1], [0.34, 0.24, 0.44], [0, 0, 0], { ol: true, parent: g });
+    g.userData.hip = hip;
+    legs.push(g);
+  }
+  outer.userData = { height: height + LEG, legs, arms: k.arms, body };
+  return outer;
+}
+const NO_WALK = new Set(['gudetama', 'littletwinstars']);
+
+// ---------- animação de caminhada (usada no mapa e nos testes) ----------
+// phase: ciclo do passo em radianos (avança conforme a distância andada); blend: 0 parado … 1 andando
+export function animateWalker(fig, phase, blend, t = 0) {
+  const u = fig.userData, legs = u.legs || [], arms = u.arms || [], body = u.body || fig;
+  const s = Math.sin(phase), c = Math.cos(phase);
+  // pernas: balanço no quadril + levanta o pé que está indo à frente
+  legs.forEach((g, i) => {
+    const sd = i ? -1 : 1, sw = s * sd;
+    g.rotation.x = -sw * 0.72 * blend;
+    g.position.y = g.userData.hip + Math.max(0, -c * sd) * 0.14 * blend;
+  });
+  // quique de dois tempos (a cada passo), gingado e torção leve do tronco
+  const bob = (1 - Math.cos(phase * 2)) * 0.5;
+  const breathe = Math.sin(t * 2.1) * 0.012 * (1 - blend);
+  if (body !== fig) {
+    body.position.y = 0.27 + bob * 0.1 * blend;
+    body.rotation.set(-0.07 * blend + Math.sin(phase * 2) * 0.02 * blend, s * 0.09 * blend, -s * 0.06 * blend + Math.sin(t * 1.3) * 0.02 * (1 - blend));
+    body.scale.set(1 - breathe * 0.5, 1 + breathe, 1 - breathe * 0.5);
+  } else {
+    // personagens sem pernas (Gudetama, Little Twin Stars, Tuxedosam): passinhos gingados
+    fig.position.y = bob * 0.18 * blend;
+    fig.rotation.set(-0.05 * blend, 0, -s * 0.1 * blend);
+  }
+  // braços: balançam ao contrário das pernas, com leve abertura; parados, ficam soltos
+  arms.forEach((g, i) => {
+    const sd = i ? -1 : 1;
+    g.rotation.x = s * sd * 0.7 * blend;
+    g.rotation.z = -sd * (0.1 + 0.06 * blend) + (1 - blend) * Math.sin(t * 2.1 + i) * 0.03 * -sd;
+  });
 }

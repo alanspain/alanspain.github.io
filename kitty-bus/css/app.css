@@ -6,12 +6,11 @@
   --r: 22px;
   --shadow: 0 10px 30px -10px color-mix(in srgb, var(--p700) 45%, transparent), 0 2px 6px -2px color-mix(in srgb, var(--p900) 25%, transparent);
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
-  --gap: 0px; /* altura que o iOS instalado "esquece" embaixo (calculada no app.js) */
   --bot: max(8px, calc(var(--safe-b) - 12px));
   --font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: calc(100% + var(--gap)); overflow: hidden; background: var(--p50); color: var(--ink); font-family: var(--font); }
+html, body { margin: 0; height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); overflow: hidden; background: var(--p50); color: var(--ink); font-family: var(--font); }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 #map { position: fixed; inset: 0; }
 
@@ -243,4 +242,59 @@ html[data-dark="1"] .item .end, html[data-dark="1"] .char.on::after { color: var
 html.typing .sheet { top: calc(var(--safe-t) + 8px); bottom: auto; max-height: calc(var(--vvh, 60vh) - var(--safe-t) - 16px); z-index: 8; transition: none; }
 html.typing .tabbar, html.typing .topbar { visibility: hidden; }
 .maplibregl-ctrl-bottom-left { bottom: calc(var(--bot) + 76px); }
+/* ---------- guia ---------- */
+.guide-start { margin: 0 0 14px; }
+html.guiding .topbar, html.guiding .tabbar, html.guiding .sheet { visibility: hidden; }
+html.guiding .maplibregl-ctrl-bottom-left { display: none; }
+.g-top { position: fixed; z-index: 12; left: 10px; right: 10px; top: calc(var(--safe-t) + 8px); display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 22px; }
+.g-ic { width: 48px; height: 48px; flex: none; border-radius: 16px; display: grid; place-items: center; font-size: 26px; font-weight: 900; color: #fff; background: linear-gradient(160deg, var(--p400), var(--p600)); box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--p800) 35%, transparent); }
+.g-txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.g-main { font-size: 18px; line-height: 1.2; color: var(--p800); }
+.g-sub { font-size: 13px; color: color-mix(in srgb, var(--ink) 65%, transparent); }
+.g-bot { position: fixed; z-index: 12; left: 10px; right: 10px; bottom: var(--bot); border-radius: 24px; padding: 10px; }
+.g-bar { display: flex; align-items: center; gap: 6px; }
+.g-eta { flex: 1; min-width: 0; font-size: 13px; color: color-mix(in srgb, var(--ink) 70%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
+.g-eta b { font-size: 17px; color: var(--p700); }
+.g-btn { padding: 10px 12px; border-radius: 14px; background: var(--p100); color: var(--p700); font-weight: 800; font-size: 13px; white-space: nowrap; }
+.g-btn.end { background: var(--p600); color: #fff; }
+.g-card { padding: 4px 2px 10px; animation: pop .3s cubic-bezier(.2,.9,.3,1.2); }
+.g-q { display: flex; gap: 12px; align-items: center; }
+.g-q b { display: block; font-size: 16px; color: var(--p800); }
+.g-q small { display: block; font-size: 13px; color: color-mix(in srgb, var(--ink) 65%, transparent); margin-top: 2px; }
+.g-row { display: flex; gap: 8px; }
+.g-row .btn { flex: 1; }
+.g-opts { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 40vh; overflow: auto; }
+.g-opt { display: flex; align-items: center; gap: 8px; text-align: left; padding: 10px 12px; border-radius: 16px; background: var(--surface); border: 2px solid var(--p100); }
+.g-opt.best { border-color: var(--p500); box-shadow: 0 0 0 3px var(--p200); }
+.g-opt span { flex: 1; min-width: 0; }
+.g-opt b { display: block; font-size: 14px; }
+.g-opt small { color: color-mix(in srgb, var(--ink) 60%, transparent); font-size: 12px; }
+.g-opt i { font-style: normal; font-weight: 900; color: var(--p500); font-size: 20px; }
+html[data-dark="1"] .g-main, html[data-dark="1"] .g-q b { color: var(--p100); }
+html[data-dark="1"] .g-btn { background: color-mix(in srgb, var(--p500) 30%, transparent); color: var(--p100); }
+html[data-dark="1"] .g-opt { background: color-mix(in srgb, var(--surface) 85%, var(--p700)); border-color: color-mix(in srgb, var(--p500) 40%, transparent); }
+html[data-size="wide"] .g-top, html[data-size="wide"] .g-bot { left: 50%; right: auto; width: min(520px, calc(100% - 20px)); transform: translateX(-50%); }
+
+/* ---------- adaptação ao tamanho da tela ---------- */
+html[data-size="compact"] .brand small { display: none; }
+html[data-size="compact"] .brand strong { font-size: 16px; }
+html[data-size="compact"] .routechip { padding: 7px 9px; font-size: 12px; }
+html[data-size="compact"] .tabbar { height: 62px; }
+html[data-size="compact"] .tabbar span { font-size: 10px; }
+html[data-size="compact"] .tabbar .fab { width: 56px; height: 56px; }
+html[data-size="compact"] .sheet { bottom: calc(var(--bot) + 72px); }
+/* telas largas (tablet, celular deitado grande): painel na lateral, barra centralizada */
+html[data-size="wide"] .topbar { right: auto; width: min(560px, calc(100% - 24px)); }
+html[data-size="wide"] .tabbar { left: 50%; right: auto; width: min(520px, calc(100% - 20px)); transform: translateX(-50%); }
+html[data-size="wide"] .sheet { right: auto; width: min(440px, calc(100% - 20px)); max-height: calc(var(--app-h, 100dvh) - var(--safe-t) - 190px); }
+html[data-size="wide"] .chars { grid-template-columns: repeat(4, 1fr); }
+/* celular deitado: pouca altura */
+@media (orientation: landscape) and (max-height: 520px) {
+  .topbar { right: auto; width: min(420px, 50%); top: calc(var(--safe-t) + 6px); padding: 5px 8px 5px 5px; }
+  .avatar { width: 36px; height: 36px; }
+  .brand small { display: none; }
+  .tabbar { left: auto; right: calc(env(safe-area-inset-right, 0px) + 10px); width: min(420px, 48%); height: 58px; }
+  .tabbar .fab { width: 52px; height: 52px; margin-top: -18px; }
+  .sheet { left: calc(env(safe-area-inset-left, 0px) + 10px); right: auto; width: min(400px, 48%); top: calc(var(--safe-t) + 64px); bottom: var(--bot); max-height: none; }
+}
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
