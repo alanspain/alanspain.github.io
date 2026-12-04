@@ -4,6 +4,7 @@ import { KittyMap } from './map3d.js';
 import { setupInstall, openInstall, isStandalone } from './install.js';
 import { plan, loadPlaces, searchPlaces, searchAddress, walkRoute } from './planner.js';
 import { Guide } from './guide.js';
+import { downloadCity, offlineInfo } from './offline.js';
 
 // ---------------- estado ----------------
 const store = {
@@ -441,7 +442,7 @@ function renderTripDetail() {
 let guide = null;
 function startGuide(j) {
   const T = S.trip;
-  if (!S.me && store.get('gps', false)) startGps(false);
+  if (!S.me) startGps(false);
   sheet.classList.remove('open');
   guide = new Guide({
     km, getMe: () => S.me, getRede: () => S.rede, stopName: (i) => S.rede.stops[i]?.nome || '',
@@ -481,6 +482,9 @@ function renderSettings() {
     <div class="field">Fonte ao vivo (opcional)</div>
     <input type="url" id="liveUrl" inputmode="url" placeholder="https://… (JSON com {data:[veículos]})" value="${esc(S.liveUrl)}">
     <p class="muted" style="margin:6px 2px 0">Sem fonte ao vivo, os ônibus são estimados pela tabela horária oficial.</p>
+    <div class="field">Usar sem internet</div>
+    <button class="btn soft" id="offBtn">📥 Baixar mapa de Cuiabá e VG</button>
+    <p class="muted" style="margin:6px 2px 0" id="offInfo">Guarda o mapa, as linhas, os horários e os lugares neste aparelho (cerca de 30 MB). Use no Wi-Fi.</p>
     ${isStandalone() ? '' : '<button class="btn soft" id="howInstall">📲 Como instalar na tela inicial</button>'}
     <p class="muted" style="margin:14px 2px 0;font-size:11px">Projeto pessoal, sem fins comerciais. Personagens © Sanrio. Dados de linhas e horários: rede pública de Cuiabá/VG.</p>`;
   body.querySelectorAll('.char').forEach((el) => el.onclick = async () => {
@@ -500,6 +504,16 @@ function renderSettings() {
   body.querySelectorAll('#radiusSeg button').forEach((el) => el.onclick = () => { S.radius = +el.dataset.r; store.set('radius', S.radius); renderSettings(); });
   $('#liveUrl').onchange = (e) => { S.liveUrl = e.target.value.trim(); store.set('liveUrl', S.liveUrl); S.live = null; if (S.liveUrl) pollLive(); else tick(); };
   const hi = $('#howInstall'); if (hi) hi.onclick = openInstall;
+  offlineInfo().then((n) => { const st = store.get('offlineAt', null); if (n && st && $('#offInfo')) { $('#offInfo').textContent = `Mapa guardado neste aparelho em ${new Date(st).toLocaleDateString('pt-BR')} (${n} arquivos). Toque para atualizar.`; $('#offBtn').textContent = '🔄 Atualizar mapa offline'; } });
+  $('#offBtn').onclick = async () => {
+    const b = $('#offBtn'); if (b.disabled) return; b.disabled = true;
+    try {
+      const r = await downloadCity((d, t) => { b.textContent = `Baixando… ${Math.round(d / t * 100)}%`; });
+      store.set('offlineAt', Date.now());
+      toast(r.fail ? `Mapa guardado (${r.fail} arquivos falharam — tente de novo no Wi-Fi)` : 'Pronto! O mapa da cidade funciona sem internet 💕', 4500);
+    } catch (e) { toast('Não consegui baixar agora: ' + e.message, 4500); }
+    if (S.tab === 'ajustes') renderSettings();
+  };
 }
 
 // ---------------- PWA ----------------

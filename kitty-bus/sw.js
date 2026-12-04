@@ -1,35 +1,47 @@
-// Service worker: app abre offline; mapa e linhas ficam em cache.
-const VERSION = 'kb-v6';
+// Service worker: o app abre sem internet; mapa, linhas, horários e lugares ficam guardados no aparelho.
+const VERSION = 'kb-v7';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/characters.js', 'js/figures.js', 'js/data.js', 'js/map3d.js', 'js/install.js', 'js/planner.js', 'js/guide.js',
+  'js/app.js', 'js/characters.js', 'js/figures.js', 'js/data.js', 'js/map3d.js', 'js/install.js', 'js/planner.js', 'js/guide.js', 'js/offline.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/three.module.js',
   'img/kitty-van.jpg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-48.png'
 ];
-const TILE_LIMIT = 600;
+const KEEP = [VERSION, 'kb-tiles', 'kb-data', 'kb-offline', 'kb-net'];
+const TILE_LIMIT = 1500, NET_LIMIT = 300;
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== 'kb-tiles' && k !== 'kb-data').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
+async function trim(cache, limit) { const keys = await cache.keys(); for (let i = 0; i < keys.length - limit; i++) await cache.delete(keys[i]); }
+
+// usa o que já tem guardado na hora e atualiza em segundo plano
 async function staleWhileRevalidate(req, cacheName, limit) {
   const cache = await caches.open(cacheName);
-  const hit = await cache.match(req);
+  const hit = (await cache.match(req, { ignoreVary: true })) || (await caches.match(req, { ignoreVary: true })); // inclui o mapa baixado (kb-offline)
   const net = fetch(req).then(async (res) => {
-    if (res.ok || res.type === 'opaque') {
-      await cache.put(req, res.clone());
-      if (limit) { const keys = await cache.keys(); for (let i = 0; i < keys.length - limit; i++) await cache.delete(keys[i]); }
-    }
+    if (res.ok) { await cache.put(req, res.clone()); if (limit) trim(cache, limit); }
     return res;
-  }).catch(() => hit);
+  }).catch(() => hit || Response.error());
   return hit || net;
+}
+// tenta a internet; sem conexão, usa a última resposta guardada
+async function networkFirst(req, cacheName, limit) {
+  const cache = await caches.open(cacheName);
+  try {
+    const res = await fetch(req);
+    if (res.ok) { await cache.put(req, res.clone()); trim(cache, limit); }
+    return res;
+  } catch { return (await cache.match(req, { ignoreVary: true })) || Response.error(); }
 }
 
 self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET') return;
-  if (url.origin === location.origin) { e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((r) => r || fetch(e.request))); return; }
-  if (url.hostname === 'tiles.openfreemap.org') { e.respondWith(staleWhileRevalidate(e.request, 'kb-tiles', TILE_LIMIT)); return; }
-  if (url.pathname.endsWith('/data/rede.json')) { e.respondWith(staleWhileRevalidate(e.request, 'kb-data')); return; }
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin === location.origin) { e.respondWith(caches.match(req, { ignoreSearch: true }).then((r) => r || fetch(req))); return; }
+  if (url.hostname === 'tiles.openfreemap.org') { e.respondWith(staleWhileRevalidate(req, 'kb-tiles', TILE_LIMIT)); return; }
+  if (/\/data\/(rede|lugares)\.json$/.test(url.pathname)) { e.respondWith(staleWhileRevalidate(req, 'kb-data')); return; }
+  if (url.hostname === 'routing.openstreetmap.de' || url.hostname === 'photon.komoot.io') { e.respondWith(networkFirst(req, 'kb-net', NET_LIMIT)); return; }
 });

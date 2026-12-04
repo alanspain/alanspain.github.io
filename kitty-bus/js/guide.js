@@ -47,7 +47,7 @@ export class Guide {
     this.speed = 1; this.follow = true; this.camBearing = null; this.delay = 0;
     const me = this.x.getMe();
     const first = journey.legs[0];
-    this.useGps = !!me && haversine(me.lat, me.lng, first.from.lat, first.from.lng) < 200;
+    this.useGps = true; void first; void me; // o guia segue sempre o GPS do aparelho
     this.simBase = cuiabaNow().sec; this.realBase = performance.now();
     this.buildUI();
     this.setBanner('⏳', 'Preparando o guia…', 'Carregando o caminho pelas ruas');
@@ -124,7 +124,8 @@ export class Guide {
     let pos;
     if (s.type === 'walk') {
       let v;
-      if (this.useGps && me) {
+      if (!me) { v = 0; this.setBanner('📍', 'Aguardando sua localização…', 'Ative o GPS para o guia acompanhar você'); }
+      else if (this.useGps) {
         // alvo = sua posição projetada no caminho; a personagem anda até lá e para quando você para
         const pr = project(s.P, me.lat, me.lng, this.target ?? this.m);
         this.offRoute = pr.d >= NEAR_GPS;
@@ -135,7 +136,7 @@ export class Guide {
       } else { v = WALK_MPS * this.speed; this.m += v * dt; this.offRoute = false; }
       pos = at(s.P, this.m);
       this.x.km.setWalker({ mode: 'walk', speed: v, ...pos });
-      this.walkBanner(s);
+      if (me) this.walkBanner(s);
       if (s.P.total - this.m < (this.useGps ? 15 : 1)) this.next();
     } else if (s.type === 'wait') {
       pos = { lng: s.at[0], lat: s.at[1], heading: this.lastHeading || 0 };
@@ -316,22 +317,14 @@ export class Guide {
         <div class="g-card" hidden></div>
         <div class="g-bar"><div class="g-eta"></div>
           <button class="g-btn" data-g="center" hidden>◎ Centralizar</button>
-          <button class="g-btn" data-g="mode"></button>
           <button class="g-btn end" data-g="end">Encerrar</button></div>
       </div>`;
     document.body.appendChild(root);
     const q = (s) => root.querySelector(s);
-    this.ui = { root, ic: q('.g-ic'), main: q('.g-main'), sub: q('.g-sub'), card: q('.g-card'), eta: q('.g-eta'), center: q('[data-g="center"]'), mode: q('[data-g="mode"]') };
+    this.ui = { root, ic: q('.g-ic'), main: q('.g-main'), sub: q('.g-sub'), card: q('.g-card'), eta: q('.g-eta'), center: q('[data-g="center"]') };
     q('[data-g="end"]').onclick = () => this.stop();
     this.ui.center.onclick = () => { this.follow = true; this.ui.center.hidden = true; };
-    this.ui.mode.onclick = () => {
-      if (this.useGps) { this.useGps = false; this.setSpeed(1); }
-      else { const order = [1, 5, 20]; this.setSpeed(order[(order.indexOf(this.speed) + 1) % order.length]); }
-      this.paintMode();
-    };
-    this.paintMode();
   }
-  paintMode() { if (this.ui) this.ui.mode.textContent = this.useGps ? '📍 GPS · simular' : `▶ Simulação ${this.speed}×`; }
   setBanner(ic, main, sub) {
     if (!this.ui) return;
     if (this._b === ic + main + sub) return; this._b = ic + main + sub;
