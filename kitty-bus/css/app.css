@@ -7,13 +7,13 @@
   --shadow: 0 10px 30px -10px color-mix(in srgb, var(--p700) 45%, transparent), 0 2px 6px -2px color-mix(in srgb, var(--p900) 25%, transparent);
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
   --gap: 0px; /* altura que o iOS instalado "esquece" embaixo (calculada no app.js) */
-  --bot: calc(max(8px, var(--safe-b) - 12px) - var(--gap));
+  --bot: max(8px, calc(var(--safe-b) - 12px));
   --font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--p50); color: var(--ink); font-family: var(--font); }
+html, body { margin: 0; height: calc(100% + var(--gap)); overflow: hidden; background: var(--p50); color: var(--ink); font-family: var(--font); }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
-#map { position: fixed; top: 0; left: 0; right: 0; bottom: calc(-1 * var(--gap)); }
+#map { position: fixed; inset: 0; }
 
 .glass {
   background: var(--glass);

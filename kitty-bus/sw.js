@@ -1,5 +1,5 @@
 // Service worker: app abre offline; mapa e linhas ficam em cache.
-const VERSION = 'kb-v4';
+const VERSION = 'kb-v5';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/characters.js', 'js/figures.js', 'js/data.js', 'js/map3d.js', 'js/install.js', 'js/planner.js',

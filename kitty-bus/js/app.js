@@ -27,22 +27,21 @@ const ICON_STOP = '<svg viewBox="0 0 24 24"><path d="M7 21V3m0 0h9l-2 3.5 2 3.5H
 
 // ---------------- altura real da tela (iPhone instalado) ----------------
 // No app instalado o iOS às vezes informa uma altura menor que a tela; compensamos a diferença.
-// Mede onde o "bottom: 0" realmente cai, comparando com a altura física da tela.
-const probe = Object.assign(document.createElement('div'), { style: 'position:fixed;left:0;bottom:0;width:1px;height:1px;pointer-events:none;visibility:hidden' });
-document.body.appendChild(probe);
+// No app instalado, o iOS deixa a página mais baixa que a tela física (sobra uma faixa vazia embaixo).
+// Esticamos html/body nessa diferença; ela é medida uma vez (e de novo ao girar a tela) para não oscilar.
 function fixViewport() {
-  if (document.documentElement.classList.contains('typing')) return; // teclado aberto: não mede
-  let gap = 0;
-  if (navigator.standalone === true) {
-    const portrait = innerHeight >= innerWidth;
-    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    gap = Math.max(0, Math.min(100, Math.round(full - probe.getBoundingClientRect().bottom)));
-  }
-  document.documentElement.style.setProperty('--gap', gap + 'px');
+  const h = document.documentElement;
+  if (navigator.standalone !== true) { h.style.setProperty('--gap', '0px'); return; }
+  h.style.setProperty('--gap', '0px');
+  const portrait = innerHeight >= innerWidth;
+  const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  const gap = Math.max(0, Math.min(100, Math.round(full - innerHeight)));
+  h.style.setProperty('--gap', gap + 'px');
+  setTimeout(() => km?.map.resize(), 60);
 }
-fixViewport(); setTimeout(fixViewport, 400); setTimeout(fixViewport, 1500);
-addEventListener('resize', () => { fixViewport(); setTimeout(() => km?.map.resize(), 50); });
-addEventListener('orientationchange', () => setTimeout(fixViewport, 400));
+fixViewport();
+addEventListener('orientationchange', () => setTimeout(fixViewport, 500));
+addEventListener('resize', () => setTimeout(() => km?.map.resize(), 60));
 
 // Teclado: enquanto digita no painel, ele sobe para o topo da tela (o teclado cobre a parte de baixo)
 function setTyping(on) {
