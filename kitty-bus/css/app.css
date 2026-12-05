@@ -163,6 +163,12 @@ input[type=url]:focus { outline: 3px solid var(--p200); }
 .od-row .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 3px solid var(--p500); background: var(--surface); }
 .od-row .dot.b { background: var(--p500); border-radius: 3px; }
 .od input { flex: 1; min-width: 0; padding: 11px 12px; border-radius: 14px; border: 1.5px solid var(--p200); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; }
+.od input { text-overflow: ellipsis; }
+.pickbar { position: fixed; z-index: 9; left: 12px; right: 12px; top: calc(var(--safe-t) + 74px); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-radius: 18px; font-weight: 800; font-size: 14px; color: var(--p800); animation: pop .3s; }
+.pickbar span { flex: 1; min-width: 0; }
+.pickbar button { flex: none; padding: 9px 14px; border-radius: 12px; background: var(--p600); color: #fff; font-weight: 800; }
+html[data-dark="1"] .pickbar { color: var(--p100); }
+.chip.routechip.on { box-shadow: 0 0 0 3px var(--p200), inset 0 -2px 0 color-mix(in srgb, var(--p800) 35%, transparent); }
 .od input:focus { outline: 3px solid var(--p200); }
 .od .swap { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; background: var(--p100); color: var(--p700); display: grid; place-items: center; }
 .od .swap svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }

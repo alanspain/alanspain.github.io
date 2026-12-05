@@ -5,6 +5,7 @@ import { setupInstall, openInstall, isStandalone } from './install.js';
 import { plan, loadPlaces, searchPlaces, searchAddress, walkRoute } from './planner.js';
 import { Guide } from './guide.js';
 import { downloadCity, offlineInfo } from './offline.js';
+import { initFx, isSoundOn, setSound } from './fx.js';
 
 // ---------------- estado ----------------
 const store = {
@@ -63,7 +64,20 @@ function setTyping(on) {
 }
 document.addEventListener('focusin', (e) => { if (e.target.matches?.('#sheet input')) setTyping(true); });
 document.addEventListener('focusout', (e) => { if (e.target.matches?.('#sheet input')) setTimeout(() => { if (!document.activeElement?.matches?.('#sheet input')) setTyping(false); }, 120); });
-window.visualViewport?.addEventListener('resize', () => { if (document.documentElement.classList.contains('typing')) document.documentElement.style.setProperty('--vvh', visualViewport.height + 'px'); });
+window.visualViewport?.addEventListener('resize', () => {
+  const h = document.documentElement; if (!h.classList.contains('typing')) return;
+  h.style.setProperty('--vvh', visualViewport.height + 'px');
+  // teclado fechou (iOS nem sempre avisa com focusout): sai do modo digitação
+  clearTimeout(setTyping._t);
+  setTyping._t = setTimeout(() => { if (visualViewport.height > innerHeight * 0.85 && !document.activeElement?.matches?.('#sheet input')) setTyping(false); }, 350);
+});
+// rede de segurança: qualquer toque fora dos campos sem campo focado encerra o modo digitação
+document.addEventListener('pointerdown', (e) => {
+  if (!document.documentElement.classList.contains('typing')) return;
+  if (e.target.closest?.('#sheet')) return;
+  setTimeout(() => { if (!document.activeElement?.matches?.('#sheet input')) setTyping(false); }, 60);
+}, true);
+function stopTyping() { if (document.activeElement?.matches?.('input, textarea')) document.activeElement.blur(); setTyping(false); }
 
 // ---------------- tema ----------------
 function paintChrome() {
@@ -89,12 +103,13 @@ async function boot() {
   if (!store.get('welcomed', false)) $('#welcome').hidden = false; else if (store.get('gps', false)) startGps(false);
 }
 
-km.addEventListener('stopclick', (e) => { if (S.trip.pick) return pickPoint(S.rede.stops[+e.detail.i]); openStop(S.rede.stops[+e.detail.i]); });
+km.addEventListener('stopclick', (e) => { if (guide) return; if (S.trip.pick) return pickPoint(S.rede.stops[+e.detail.i]); openStop(S.rede.stops[+e.detail.i]); });
 km.addEventListener('mapclick', (e) => {
+  if (guide) return;
   if (S.trip.pick) return pickPoint({ nome: 'Ponto escolhido no mapa', lat: e.detail.lat, lng: e.detail.lng });
   closeSheet();
 });
-km.addEventListener('busclick', (e) => { const b = S.buses.find((x) => x.id === e.detail.id); if (b) openBus(b); });
+km.addEventListener('busclick', (e) => { if (guide) return; const b = S.buses.find((x) => x.id === e.detail.id); if (b) openBus(b); });
 km.map.on('moveend', () => { if (S.rede) tick(); });
 
 // ---------------- ônibus (tabela ou ao vivo) ----------------
@@ -149,17 +164,38 @@ $('#routeBtn').onclick = () => selectTab('rota');
 // tocar fora fecha janelas
 for (const id of ['#install', '#welcome']) $(id).addEventListener('click', (e) => { if (e.target === e.currentTarget) (id === '#welcome' ? $('#skipGps') : $('#closeInstall')).click(); });
 function closeSheet() {
+  stopTyping(); endPick();
   if (!sheet.classList.contains('open')) return;
   sheet.classList.remove('open'); S.selected = null; S.tab = 'mapa';
-  document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === 'mapa'));
+  if (!guide) { km.showRoute(null); km.showTrip(null); km.highlightStops([]); }
+  markTabs('mapa');
+}
+function markTabs(tab) {
+  document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#routeBtn').classList.toggle('on', tab === 'rota');
+}
+// modo "escolher no mapa": faixa com cancelar, e nada fica pendente ao sair
+function endPick() {
+  if (!S.trip.pick) return;
+  S.trip.pick = null; $('#pickBar')?.remove(); $('#toast').classList.remove('show');
+}
+function startPick(field) {
+  stopTyping(); S.trip.pick = field; sheet.classList.remove('open');
+  $('#pickBar')?.remove();
+  const bar = document.createElement('div'); bar.id = 'pickBar'; bar.className = 'pickbar glass';
+  bar.innerHTML = `<span>📍 Toque no mapa para marcar ${field === 'from' ? 'a origem' : 'o destino'}</span><button type="button">Cancelar</button>`;
+  bar.querySelector('button').onclick = () => { endPick(); selectTab('rota'); };
+  document.body.appendChild(bar);
 }
 $('#avatarBtn').onclick = () => selectTab('ajustes');
 
 function selectTab(tab) {
+  if (guide) return;
+  stopTyping(); endPick();
   if (tab === 'local') { startGps(true); if (S.me) km.flyTo(S.me.lng, S.me.lat); return; }
-  S.tab = tab; S.selected = null; S.trip.pick = null; km.showRoute(null);
+  S.tab = tab; S.selected = null; km.showRoute(null);
   if (tab !== 'rota') km.showTrip(null);
-  document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  markTabs(tab);
   if (tab === 'mapa') { sheet.classList.remove('open'); km.highlightStops([]); return; }
   if (tab === 'rota') { km.highlightStops([]); renderPlanner(); }
   if (tab === 'onibus') renderBuses(true);
@@ -273,7 +309,7 @@ function renderPlanner() {
   from.onfocus = () => suggest('from', from.value); to.onfocus = () => suggest('to', to.value);
   $('#pSwap').onclick = () => { const f = T.from; T.from = T.to; T.to = f; T.results = null; renderPlanner(); };
   if (S.rede) loadPlaces(S.rede);
-  if (T.results) renderTrips(); else if (T.to) computeTrips(); else to.focus({ preventScroll: true });
+  if (T.results) renderTrips(); else if (T.to) computeTrips();
   sheet.classList.add('open');
 }
 
@@ -302,17 +338,17 @@ async function suggest(field, q) {
 
 function choose(field, p) {
   const T = S.trip;
+  stopTyping();
   if (p.special === 'me') { T.from = null; }
-  else if (p.special === 'map') {
-    T.pick = field; sheet.classList.remove('open');
-    toast(field === 'from' ? 'Toque no mapa para marcar a origem' : 'Toque no mapa para marcar o destino', 3500); return;
-  } else T[field] = { nome: p.nome, lat: p.lat, lng: p.lng };
+  else if (p.special === 'map') { startPick(field); return; }
+  else T[field] = { nome: p.nome, lat: p.lat, lng: p.lng };
   T.results = null; renderPlanner();
 }
 function pickPoint(p) {
-  const T = S.trip, f = T.pick; T.pick = null;
+  const T = S.trip, f = T.pick; endPick();
+  if (!f) return;
   T[f] = { nome: p.nome, lat: p.lat, lng: p.lng }; T.results = null;
-  S.tab = 'rota'; renderPlanner();
+  S.tab = 'rota'; markTabs('rota'); renderPlanner();
 }
 
 function computeTrips() {
@@ -425,6 +461,7 @@ function renderTripDetail() {
     l._loading = true;
     walkRoute(l.from, l.to).then((r) => {
       l.route = r;
+      if (guide) return; // o guia já usa esta opção: não mexe nos horários dela
       // tempo pela distância real nas ruas: na ida, sai mais cedo; no fim, chega mais tarde
       const sec = r.dist * 1.0 / 1.2;
       if (l.start) { l.sec = sec; l.arrive = l.depart + sec; const fb = j.legs.find((x) => x.type === 'bus'); if (fb) { const lead = Math.max(0, fb.depart - l.arrive - 90); l.depart += lead; l.arrive += lead; fb.wait = fb.depart - l.arrive; } j.leave = l.depart; }
@@ -443,13 +480,14 @@ let guide = null;
 function startGuide(j) {
   const T = S.trip;
   if (!S.me) startGps(false);
-  sheet.classList.remove('open');
+  stopTyping(); endPick();
+  sheet.classList.remove('open'); S.tab = 'guia'; markTabs('guia');
   guide = new Guide({
     km, getMe: () => S.me, getRede: () => S.rede, stopName: (i) => S.rede.stops[i]?.nome || '',
     hhmm, fmtDist, esc, toast, charName: () => S.ch.name,
     clock: (sec) => (sec >= 90 ? `${Math.round(sec / 60)} min` : `${Math.max(0, Math.round(sec))} s`),
     vibrate: (p) => { try { navigator.vibrate?.(p); } catch { /* */ } },
-    onStop: (jj) => { guide = null; S.tab = 'rota'; T.view = 'detail'; if (jj && !T.results.includes(jj)) { T.results.unshift(jj); T.sel = 0; } renderPlanner(); }
+    onStop: (jj) => { guide = null; S.tab = 'rota'; markTabs('rota'); T.view = 'detail'; if (jj && !T.results.includes(jj)) { T.results.unshift(jj); T.sel = 0; } renderPlanner(); }
   });
   guide.start(j, T.to, T.from?.nome || 'sua localização');
 }
@@ -482,6 +520,8 @@ function renderSettings() {
     <div class="field">Fonte ao vivo (opcional)</div>
     <input type="url" id="liveUrl" inputmode="url" placeholder="https://… (JSON com {data:[veículos]})" value="${esc(S.liveUrl)}">
     <p class="muted" style="margin:6px 2px 0">Sem fonte ao vivo, os ônibus são estimados pela tabela horária oficial.</p>
+    <div class="field">Sons fofos</div>
+    <div class="seg" id="soundSeg"><button data-s="1" class="${isSoundOn() ? 'on' : ''}">🔔 Ligados</button><button data-s="0" class="${isSoundOn() ? '' : 'on'}">🔕 Desligados</button></div>
     <div class="field">Usar sem internet</div>
     <button class="btn soft" id="offBtn">📥 Baixar mapa de Cuiabá e VG</button>
     <p class="muted" style="margin:6px 2px 0" id="offInfo">Guarda o mapa, as linhas, os horários e os lugares neste aparelho (cerca de 30 MB). Use no Wi-Fi.</p>
@@ -504,6 +544,7 @@ function renderSettings() {
   body.querySelectorAll('#radiusSeg button').forEach((el) => el.onclick = () => { S.radius = +el.dataset.r; store.set('radius', S.radius); renderSettings(); });
   $('#liveUrl').onchange = (e) => { S.liveUrl = e.target.value.trim(); store.set('liveUrl', S.liveUrl); S.live = null; if (S.liveUrl) pollLive(); else tick(); };
   const hi = $('#howInstall'); if (hi) hi.onclick = openInstall;
+  body.querySelectorAll('#soundSeg button').forEach((el) => el.onclick = () => { setSound(el.dataset.s === '1'); renderSettings(); });
   offlineInfo().then((n) => { const st = store.get('offlineAt', null); if (n && st && $('#offInfo')) { $('#offInfo').textContent = `Mapa guardado neste aparelho em ${new Date(st).toLocaleDateString('pt-BR')} (${n} arquivos). Toque para atualizar.`; $('#offBtn').textContent = '🔄 Atualizar mapa offline'; } });
   $('#offBtn').onclick = async () => {
     const b = $('#offBtn'); if (b.disabled) return; b.disabled = true;
@@ -521,3 +562,6 @@ setupInstall();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e)));
 }
+
+// animações e sons
+initFx();

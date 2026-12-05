@@ -1,9 +1,9 @@
 // Service worker: o app abre sem internet; mapa, linhas, horários e lugares ficam guardados no aparelho.
-const VERSION = 'kb-v7';
+const VERSION = 'kb-v8';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/characters.js', 'js/figures.js', 'js/data.js', 'js/map3d.js', 'js/install.js', 'js/planner.js', 'js/guide.js', 'js/offline.js',
-  'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/three.module.js',
+  'js/app.js', 'js/characters.js', 'js/figures.js', 'js/data.js', 'js/map3d.js', 'js/install.js', 'js/planner.js', 'js/guide.js', 'js/offline.js', 'js/fx.js',
+  'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/three.module.js', 'vendor/gsap.min.js', 'vendor/lenis.min.js',
   'img/kitty-van.jpg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-48.png'
 ];
 const KEEP = [VERSION, 'kb-tiles', 'kb-data', 'kb-offline', 'kb-net'];
