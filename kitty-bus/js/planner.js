@@ -31,18 +31,31 @@ function index(r) {
   return IDX;
 }
 
-// partidas (s desde a meia-noite de hoje) de um trajeto, ordenadas; inclui viagens que viraram a noite
+// viagens de um trajeto hoje ({d: saída em s desde a meia-noite, T: tempos por parada}), ordenadas;
+// inclui as que começaram ontem e viraram a noite. maxT[pos] = maior tempo até cada parada.
 function departures(ix, t, now) {
   const k = `${t.i}|${now.dayType}|${now.prevDayType}`;
   if (ix.deps.has(k)) return ix.deps.get(k);
-  const total = t.times[t.times.length - 1] || 0, out = [];
-  for (const m of t.horarios?.[now.prevDayType] || []) if (m * 60 + total > 86400) out.push(m * 60 - 86400);
-  for (const m of t.horarios?.[now.dayType] || []) out.push(m * 60);
-  out.sort((a, b) => a - b);
+  const list = [];
+  for (const r of t.horarios?.[now.prevDayType] || []) if (r.d + r.T[r.T.length - 1] > 86400) list.push({ d: r.d - 86400, T: r.T });
+  for (const r of t.horarios?.[now.dayType] || []) list.push(r);
+  list.sort((a, b) => a.d - b.d);
+  const maxT = t.stopsIdx.map((_, pos) => list.reduce((m, r) => Math.max(m, r.T[pos] ?? 0), 0));
+  const out = { list, maxT };
   ix.deps.set(k, out);
   return out;
 }
-function firstDepAtLeast(arr, v) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < v) lo = m + 1; else hi = m; } return lo < arr.length ? arr[lo] : null; }
+// viagem que passa mais cedo na parada pos a partir de "ready"
+function firstTripAt(deps, pos, ready) {
+  const { list, maxT } = deps, lim = ready - maxT[pos];
+  let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].d < lim) lo = m + 1; else hi = m; }
+  let best = null, bt = Infinity;
+  for (let i = lo; i < list.length; i++) {
+    const r = list[i]; if (r.d >= bt) break;
+    const at = r.d + r.T[pos]; if (at >= ready && at < bt) { bt = at; best = r; }
+  }
+  return best;
+}
 
 // ---------- busca ----------
 export function plan(r, from, to, opts = {}) {
@@ -66,24 +79,24 @@ export function plan(r, from, to, opts = {}) {
     for (const s of marked) for (const { t, pos } of r.stops[s].refs) if (!routes.has(t) || routes.get(t) > pos) routes.set(t, pos);
     const reached = new Set();
     for (const [ti, p0] of routes) {
-      const t = r.trajetos[ti], T = t.times;
-      if (!t.horarios || T.length < 2) continue;
+      const t = r.trajetos[ti];
+      if (!t.horarios || t.times.length < 2) continue;
       const deps = departures(ix, t, now);
-      let dep = null, board = -1;
+      if (!deps.list.length) continue;
+      let dep = null, board = -1; // dep = viagem em que estamos
       for (let pos = p0; pos < t.stopsIdx.length; pos++) {
         const s = t.stopsIdx[pos];
-        if (T[pos] == null) continue;
         if (dep != null) {
-          const arr = dep + T[pos];
+          const arr = dep.d + dep.T[pos];
           if (arr < best[s] && arr < bestTarget) {
             tau[k][s] = arr; best[s] = arr; par[k][s] = { type: 'bus', t: ti, board, alight: pos, dep }; reached.add(s);
           }
         }
         const prev = tau[k - 1][s];
-        if (prev < Infinity && (dep == null || prev + (k > 1 ? TRANSFER_BUFFER : 0) <= dep + T[pos])) {
-          const ready = prev + (k > 1 ? TRANSFER_BUFFER : 0);
-          const nd = firstDepAtLeast(deps, ready - T[pos]);
-          if (nd != null && (dep == null || nd < dep)) { dep = nd; board = pos; }
+        const ready = prev + (k > 1 ? TRANSFER_BUFFER : 0);
+        if (prev < Infinity && (dep == null || ready <= dep.d + dep.T[pos])) {
+          const nd = firstTripAt(deps, pos, ready);
+          if (nd && (dep == null || nd.d + nd.T[pos] < dep.d + dep.T[pos])) { dep = nd; board = pos; }
         }
       }
     }
@@ -126,7 +139,7 @@ function rebuild(r, tau, par, k, s, egressDist, from, to, t0) {
     legs.unshift({
       type: 'bus', trajeto: t, line: t.line, headsign: t.headsign,
       fromStop: st(bStop), toStop: st(s), board: p.board, alight: p.alight,
-      depart: p.dep + t.times[p.board], arrive: p.dep + t.times[p.alight], stops: p.alight - p.board,
+      depart: p.dep.d + p.dep.T[p.board], arrive: p.dep.d + p.dep.T[p.alight], stops: p.alight - p.board, times: p.dep.T,
       coords: slice(t, p.board, p.alight)
     });
     s = bStop; round--;

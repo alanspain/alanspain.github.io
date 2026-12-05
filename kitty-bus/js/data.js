@@ -1,7 +1,8 @@
 // Dados da rede de Cuiabá/VG + estimativa de posição pela tabela horária.
-// Fonte: rede.json do pontoos (CORS liberado) — linhas, paradas, trajetos, horários.
+// Fonte: GTFS oficial da MTU convertido por tools/build_rede.py em data/rede.json (hospedado junto com o app).
+// Cada viagem tem o seu próprio tempo até cada parada (varia com o horário: pico, entrepico, noite).
 
-export const REDE_URL = 'https://pontoos.com.br/data/rede.json';
+export const REDE_URL = new URL('../data/rede.json', import.meta.url).href;
 const TZ = 'America/Cuiaba';
 
 let rede = null;
@@ -14,14 +15,21 @@ export async function loadRede() {
 
   const lines = raw.lines.map(([id, numero, nome]) => ({ id, numero, nome }));
   const stops = raw.stops.map(([id, nome, lat, lng, endereco], i) => ({ i, id, nome, lat, lng, endereco, refs: [] }));
-  const trajetos = raw.trajetos.map((t, i) => ({
-    i, id: t.id, line: lines[t.l], sentido: t.s, headsign: t.headsign || '', empresa: t.ag || '',
-    stopsIdx: t.p || [], dist: t.d || [], times: t.t || [], len: t.len || 0, minutos: t.min,
-    horarios: t.h || null, polyStr: t.poly, _poly: null
-  }));
+  const trajetos = raw.trajetos.map((t, i) => {
+    // viagens: { d: saída da 1ª parada (s desde 0h), T: segundos até cada parada }
+    const runs = {}, use = new Map();
+    for (const [k, v] of Object.entries(t.h || {})) runs[k] = v.map(([d, pi]) => { use.set(pi, (use.get(pi) || 0) + 1); return { d, T: t.pf[pi] }; });
+    const main = [...use].sort((a, b) => b[1] - a[1])[0];
+    const times = main ? t.pf[main[0]] : [];
+    return {
+      i, id: t.id, line: lines[t.l], sentido: t.s, headsign: t.headsign || '',
+      stopsIdx: t.p || [], dist: t.d || [], times, len: t.len || 0, minutos: Math.round((times[times.length - 1] || 0) / 60),
+      horarios: Object.keys(runs).length ? runs : null, polyStr: t.poly, _poly: null
+    };
+  });
   for (const t of trajetos) t.stopsIdx.forEach((si, pos) => stops[si]?.refs.push({ t: t.i, pos }));
 
-  rede = { builtAt: raw.builtAt, lines, stops, trajetos };
+  rede = { builtAt: raw.builtAt, validade: raw.validade, lines, stops, trajetos };
   return rede;
 }
 
@@ -88,16 +96,15 @@ export function scheduledBuses(r, now = cuiabaNow()) {
   const out = [];
   for (const t of r.trajetos) {
     if (!t.horarios || t.times.length < 2) continue;
-    const total = t.times[t.times.length - 1];
     const runs = [[t.horarios[now.dayType], now.sec], [t.horarios[now.prevDayType], now.sec + 86400]];
     for (const [deps, nowSec] of runs) {
       if (!deps) continue;
-      for (const dep of deps) {
-        const elapsed = nowSec - dep * 60;
+      for (const run of deps) {
+        const T = run.T, total = T[T.length - 1], elapsed = nowSec - run.d, dep = run.d;
         if (elapsed < 0 || elapsed > total) continue;
-        let k = 0; while (k < t.times.length - 2 && t.times[k + 1] < elapsed) k++;
-        const span = t.times[k + 1] - t.times[k] || 1;
-        const f = Math.min(1, Math.max(0, (elapsed - t.times[k]) / span));
+        let k = 0; while (k < T.length - 2 && T[k + 1] < elapsed) k++;
+        const span = T[k + 1] - T[k] || 1;
+        const f = Math.min(1, Math.max(0, (elapsed - T[k]) / span));
         const along = t.dist[k] + f * (t.dist[k + 1] - t.dist[k]);
         const poly = trajetoPoly(t);
         const meters = t.len ? along / t.len * poly.total : along;
@@ -121,8 +128,8 @@ export function nextArrivals(r, stop, now = cuiabaNow(), limit = 8) {
     const t = r.trajetos[ti];
     if (!t.horarios || t.times[pos] == null) continue;
     for (const [deps, nowSec] of [[t.horarios[now.dayType], now.sec], [t.horarios[now.prevDayType], now.sec + 86400]]) {
-      for (const dep of deps || []) {
-        const eta = dep * 60 + t.times[pos] - nowSec;
+      for (const run of deps || []) {
+        const eta = run.d + run.T[pos] - nowSec;
         if (eta >= -30 && eta < 3 * 3600) res.push({ trajeto: t, line: t.line, etaMin: Math.max(0, Math.round(eta / 60)) });
       }
     }

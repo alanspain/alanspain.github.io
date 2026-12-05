@@ -10,7 +10,7 @@ export async function downloadCity(onProgress) {
   if (!('caches' in window)) throw new Error('Este navegador não permite guardar o mapa.');
   const cache = await caches.open('kb-offline');
   const style = await (await fetch(STYLE)).json();
-  const urls = new Set([STYLE, 'https://pontoos.com.br/data/rede.json', 'https://pontoos.com.br/data/lugares.json']);
+  const urls = new Set([STYLE, new URL('../data/rede.json', import.meta.url).href, 'https://pontoos.com.br/data/lugares.json']);
   for (const src of Object.values(style.sources)) {
     if (!src.url) continue;
     urls.add(src.url);

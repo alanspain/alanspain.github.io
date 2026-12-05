@@ -426,7 +426,7 @@ function renderTripDetail() {
     const t = l.trajeto;
     if (l.wait > 30) items.push(`<li class="wait" data-leg="${i}"><span class="ic">⏱</span><div><div class="st">Espere <b>~${mins(l.wait)} min</b> no ponto <b>${esc(l.fromStop.nome)}</b></div><small>O ${esc(l.line.numero)} está previsto para ${hhmm(l.depart)} (em ${mins(l.depart - now)} min)</small></div></li>`);
     const paradas = t.stopsIdx.slice(l.board, l.alight + 1).map((si, k) => {
-      const st = S.rede.stops[si], hora = hhmm(l.depart + (t.times[l.board + k] - t.times[l.board]));
+      const st = S.rede.stops[si], hora = hhmm(l.depart + ((l.times || t.times)[l.board + k] - (l.times || t.times)[l.board]));
       return `<li class="${k === 0 ? 'first' : k === l.alight - l.board ? 'last' : ''}"><span>${hora}</span>${esc(st?.nome || '')}</li>`;
     }).join('');
     items.push(`<li class="bus" data-leg="${i}"><span class="ic">${ICON_BUS}</span><div>
@@ -526,7 +526,7 @@ function renderSettings() {
     <button class="btn soft" id="offBtn">📥 Baixar mapa de Cuiabá e VG</button>
     <p class="muted" style="margin:6px 2px 0" id="offInfo">Guarda o mapa, as linhas, os horários e os lugares neste aparelho (cerca de 30 MB). Use no Wi-Fi.</p>
     ${isStandalone() ? '' : '<button class="btn soft" id="howInstall">📲 Como instalar na tela inicial</button>'}
-    <p class="muted" style="margin:14px 2px 0;font-size:11px">Projeto pessoal, sem fins comerciais. Personagens © Sanrio. Dados de linhas e horários: rede pública de Cuiabá/VG.</p>`;
+    <p class="muted" style="margin:14px 2px 0;font-size:11px">Projeto pessoal, sem fins comerciais. Personagens © Sanrio. Linhas e horários: GTFS oficial da MTU (tempo de cada viagem em cada parada).</p>`;
   body.querySelectorAll('.char').forEach((el) => el.onclick = async () => {
     S.ch = CHARACTERS[el.dataset.id]; store.set('character', S.ch.id);
     renderSettings(); await refreshCharacter();

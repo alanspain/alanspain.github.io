@@ -1,5 +1,5 @@
 // Service worker: o app abre sem internet; mapa, linhas, horários e lugares ficam guardados no aparelho.
-const VERSION = 'kb-v8';
+const VERSION = 'kb-v9';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/characters.js', 'js/figures.js', 'js/data.js', 'js/map3d.js', 'js/install.js', 'js/planner.js', 'js/guide.js', 'js/offline.js', 'js/fx.js',
