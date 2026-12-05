@@ -1,10 +1,10 @@
 // Service worker: o app abre sem internet; mapa, linhas, horários e lugares ficam guardados no aparelho.
-const VERSION = 'kb-v9';
+const VERSION = 'kb-v11';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/characters.js', 'js/figures.js', 'js/data.js', 'js/map3d.js', 'js/install.js', 'js/planner.js', 'js/guide.js', 'js/offline.js', 'js/fx.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/three.module.js', 'vendor/gsap.min.js', 'vendor/lenis.min.js',
-  'img/kitty-van.jpg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-48.png'
+  'img/kitty-van.jpg', 'img/chars/badtzmaru-art.webp','img/chars/badtzmaru-face.webp','img/chars/cinnamoroll-art.webp','img/chars/cinnamoroll-face.webp','img/chars/gudetama-art.webp','img/chars/gudetama-face.webp','img/chars/hangyodon-art.webp','img/chars/hangyodon-face.webp','img/chars/keroppi-art.webp','img/chars/keroppi-face.webp','img/chars/kitty-art.webp','img/chars/kitty-face.webp','img/chars/kuromi-art.webp','img/chars/kuromi-face.webp','img/chars/littletwinstars-art.webp','img/chars/littletwinstars-face.webp','img/chars/melody-art.webp','img/chars/melody-face.webp','img/chars/pochacco-art.webp','img/chars/pochacco-face.webp','img/chars/pompompurin-art.webp','img/chars/pompompurin-face.webp','img/chars/tuxedosam-art.webp','img/chars/tuxedosam-face.webp', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-48.png'
 ];
 const KEEP = [VERSION, 'kb-tiles', 'kb-data', 'kb-offline', 'kb-net'];
 const TILE_LIMIT = 1500, NET_LIMIT = 300;

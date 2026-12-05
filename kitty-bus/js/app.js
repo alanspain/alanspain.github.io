@@ -1,4 +1,4 @@
-import { CHARACTERS, DEFAULT_CHARACTER, applyTheme, avatarHTML, getCustomArt, setCustomArtFromFile, clearCustomArt } from './characters.js';
+import { CHARACTERS, DEFAULT_CHARACTER, applyTheme, avatarHTML, artHTML, getCustomArt, setCustomArtFromFile, clearCustomArt } from './characters.js';
 import { loadRede, scheduledBuses, nearbyStops, nextArrivals, haversine, trajetoPoly, cuiabaNow, fetchLive } from './data.js';
 import { KittyMap } from './map3d.js';
 import { setupInstall, openInstall, isStandalone } from './install.js';
@@ -37,7 +37,8 @@ const isStandaloneNow = () => navigator.standalone === true || matchMedia('(disp
 function fitScreen() {
   const h = document.documentElement;
   if (h.classList.contains('typing')) return;
-  const portrait = matchMedia('(orientation: portrait)').matches;
+  const so = screen.orientation?.type;
+  const portrait = so ? so.startsWith('portrait') : matchMedia('(orientation: portrait)').matches;
   const sw = screen.width, sh = screen.height;
   const fullH = portrait ? Math.max(sw, sh) : Math.min(sw, sh), fullW = portrait ? Math.min(sw, sh) : Math.max(sw, sh);
   const appH = isIOS && isStandaloneNow() ? fullH : innerHeight;
@@ -46,6 +47,7 @@ function fitScreen() {
   const w = Math.min(innerWidth, isIOS && isStandaloneNow() ? fullW : innerWidth);
   h.dataset.size = w < 360 ? 'compact' : w >= 700 ? 'wide' : 'regular';
   h.dataset.orient = portrait ? 'portrait' : 'landscape';
+  h.dataset.short = Math.min(screen.width, screen.height) <= 520 ? '1' : '0';
   setTimeout(() => km?.map.resize(), 80);
 }
 fitScreen();
@@ -54,19 +56,23 @@ addEventListener('orientationchange', () => { setTimeout(fitScreen, 250); setTim
 matchMedia('(display-mode: standalone)').addEventListener?.('change', fitScreen);
 
 // Teclado: enquanto digita no painel, ele sobe para o topo da tela (o teclado cobre a parte de baixo)
+// No iPhone o teclado "rola" a página por baixo: o painel acompanha a área visível (offsetTop/height do visualViewport).
+function syncViewport() {
+  const h = document.documentElement, vv = window.visualViewport;
+  h.style.setProperty('--vvh', (vv ? vv.height : innerHeight) + 'px');
+  h.style.setProperty('--vvt', (vv ? Math.max(0, vv.offsetTop) : 0) + 'px');
+}
 function setTyping(on) {
   const h = document.documentElement;
-  if (on) {
-    const vv = window.visualViewport;
-    h.style.setProperty('--vvh', (vv ? vv.height : innerHeight) + 'px');
-    h.classList.add('typing');
-  } else { h.classList.remove('typing'); scrollTo(0, 0); }
+  if (on) { syncViewport(); h.classList.add('typing'); [80, 300, 650].forEach((ms) => setTimeout(syncViewport, ms)); }
+  else { h.classList.remove('typing'); h.style.setProperty('--vvt', '0px'); scrollTo(0, 0); }
 }
+window.visualViewport?.addEventListener('scroll', () => { if (document.documentElement.classList.contains('typing')) syncViewport(); });
 document.addEventListener('focusin', (e) => { if (e.target.matches?.('#sheet input')) setTyping(true); });
 document.addEventListener('focusout', (e) => { if (e.target.matches?.('#sheet input')) setTimeout(() => { if (!document.activeElement?.matches?.('#sheet input')) setTyping(false); }, 120); });
 window.visualViewport?.addEventListener('resize', () => {
   const h = document.documentElement; if (!h.classList.contains('typing')) return;
-  h.style.setProperty('--vvh', visualViewport.height + 'px');
+  syncViewport();
   // teclado fechou (iOS nem sempre avisa com focusout): sai do modo digitação
   clearTimeout(setTyping._t);
   setTyping._t = setTimeout(() => { if (visualViewport.height > innerHeight * 0.85 && !document.activeElement?.matches?.('#sheet input')) setTyping(false); }, 350);
@@ -240,7 +246,7 @@ function renderStops() {
   if (list.length) km.fitPoints([[r.lng, r.lat], ...list.slice(0, 10).map((x) => [x.stop.lng, x.stop.lat])]);
 }
 const shortAddr = (a) => [...new Set((a || '').split(',').map((x) => x.trim()).filter(Boolean))].slice(0, 2).join(', ');
-const empty = (msg) => `<div class="empty"><div class="face">${avatarHTML(S.ch)}</div><p class="muted">${esc(msg)}</p></div>`;
+const empty = (msg) => `<div class="empty"><div class="face">${artHTML(S.ch)}</div><p class="muted">${esc(msg)}</p></div>`;
 
 // ---------- detalhe: parada ----------
 function openStop(stop) {
@@ -499,7 +505,7 @@ function renderSettings() {
     <div class="field">Quem dirige o ônibus?</div>
     <div class="chars">${chars.map((c) => `
       <button class="char ${c.id === S.ch.id ? 'on' : ''}" data-id="${c.id}" title="${esc(c.busLabel)}">
-        <span class="face">${avatarHTML(c)}</span><b>${esc(c.name)}</b>
+        <span class="face">${artHTML(c)}</span><b>${esc(c.name)}</b>
         <span class="sw"><i style="background:${c.bus.body}"></i><i style="background:${c.theme[500]}"></i></span>
       </button>`).join('')}</div>
     <p class="muted" style="margin:8px 2px 0" id="charHint">${esc(S.ch.busLabel)}</p>

@@ -89,6 +89,9 @@ def project(shape, pt, start):  # metros ao longo da forma até o ponto mais pr�
         if best[0] < 15 and dd > 400: break
     return bm, (best[1] if best else start)
 
+GENERIC = re.compile(r'^\s*(ida|volta|circular|ida e volta|sentido \w+)?\s*$', re.I)
+def destino(h, seq):  # "Ida"/"Volta" não dizem nada: usa o nome do ponto final
+    return stops[sidx[seq[-1]]][1] if GENERIC.match(h or '') else h
 trajetos = []
 for (rid, dirid, seq), lst in pats.items():
     t0 = lst[0][0]
@@ -110,7 +113,7 @@ for (rid, dirid, seq), lst in pats.items():
     for v in h.values(): v.sort()
     trajetos.append({
         'id': f"{rid}_{dirid}_{len(trajetos)}", 'l': lidx[rid], 's': 'ida' if dirid == '0' else 'volta',
-        'headsign': t0['trip_headsign'], 'p': [sidx[s] for s in seq], 'd': d, 'len': round(cum[-1]),
+        'headsign': destino(t0['trip_headsign'], seq), 'p': [sidx[s] for s in seq], 'd': d, 'len': round(cum[-1]),
         'poly': enc(coords), 'pf': pf, 'h': {k2: v for k2, v in h.items() if v}
     })
 

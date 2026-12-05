@@ -102,7 +102,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   border-radius: 18px; padding: 8px 4px 9px; display: flex; flex-direction: column; align-items: center; gap: 4px;
   background: var(--surface); border: 2px solid var(--p100); position: relative; overflow: hidden;
 }
-.char .face { width: 56px; height: 50px; }
+.char .face { width: 74px; height: 72px; }
 .char .face svg, .char .face img, .avatar img, .empty .face img, .empty .face svg { width: 100%; height: 100%; object-fit: contain; }
 .avatar img { border-radius: 50%; }
 .art-row { display: flex; align-items: center; gap: 8px; }
@@ -245,7 +245,8 @@ html[data-dark="1"] .item .end, html[data-dark="1"] .char.on::after { color: var
 
 .maplibregl-ctrl-attrib { font-size: 10px; }
 /* digitando: painel no topo, acima do teclado */
-html.typing .sheet { top: calc(var(--safe-t) + 8px); bottom: auto; max-height: calc(var(--vvh, 60vh) - var(--safe-t) - 16px); z-index: 8; transition: none; }
+html.typing .sheet { top: calc(var(--vvt, 0px) + var(--safe-t) + 8px); bottom: auto; height: auto; max-height: calc(var(--vvh, 60vh) - var(--safe-t) - 16px); z-index: 8; transition: none; transform: none !important; }
+html.typing body { overscroll-behavior: none; }
 html.typing .tabbar, html.typing .topbar { visibility: hidden; }
 .maplibregl-ctrl-bottom-left { bottom: calc(var(--bot) + 76px); }
 /* ---------- guia ---------- */
@@ -294,13 +295,26 @@ html[data-size="wide"] .topbar { right: auto; width: min(560px, calc(100% - 24px
 html[data-size="wide"] .tabbar { left: 50%; right: auto; width: min(520px, calc(100% - 20px)); transform: translateX(-50%); }
 html[data-size="wide"] .sheet { right: auto; width: min(440px, calc(100% - 20px)); max-height: calc(var(--app-h, 100dvh) - var(--safe-t) - 190px); }
 html[data-size="wide"] .chars { grid-template-columns: repeat(4, 1fr); }
-/* celular deitado: pouca altura */
-@media (orientation: landscape) and (max-height: 520px) {
-  .topbar { right: auto; width: min(420px, 50%); top: calc(var(--safe-t) + 6px); padding: 5px 8px 5px 5px; }
-  .avatar { width: 36px; height: 36px; }
-  .brand small { display: none; }
-  .tabbar { left: auto; right: calc(env(safe-area-inset-right, 0px) + 10px); width: min(420px, 48%); height: 58px; }
-  .tabbar .fab { width: 52px; height: 52px; margin-top: -18px; }
-  .sheet { left: calc(env(safe-area-inset-left, 0px) + 10px); right: auto; width: min(400px, 48%); top: calc(var(--safe-t) + 64px); bottom: var(--bot); max-height: none; }
-}
+/* celular deitado (orientação do aparelho, não da janela: o teclado não conta como "deitado") */
+html[data-orient="landscape"][data-short="1"] .topbar { right: auto; width: min(420px, 50%); top: calc(var(--safe-t) + 6px); padding: 5px 8px 5px 5px; }
+html[data-orient="landscape"][data-short="1"] .avatar { width: 36px; height: 36px; }
+html[data-orient="landscape"][data-short="1"] .brand small { display: none; }
+html[data-orient="landscape"][data-short="1"] .tabbar { left: auto; right: calc(env(safe-area-inset-right, 0px) + 10px); width: min(420px, 48%); height: 58px; }
+html[data-orient="landscape"][data-short="1"] .tabbar .fab { width: 52px; height: 52px; margin-top: -18px; }
+html[data-orient="landscape"][data-short="1"] .sheet { left: calc(env(safe-area-inset-left, 0px) + 10px); right: auto; width: min(400px, 48%); top: calc(var(--safe-t) + 64px); bottom: var(--bot); max-height: none; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* digitando: campos de origem/destino ficam presos no topo do painel enquanto as sugestões rolam */
+html.typing .sheet-body > .od { position: sticky; top: 0; z-index: 3; background: var(--surface); padding-top: 4px; padding-bottom: 8px; margin-bottom: 4px; box-shadow: 0 8px 10px -10px rgba(0,0,0,.25); }
+html.typing .sheet .grab { display: none; }
+html.typing .sheet-body { padding-top: 10px; }
+/* digitando vale também com o celular deitado (mesma força da regra acima) */
+html.typing[data-orient][data-short] .sheet { top: calc(var(--vvt, 0px) + var(--safe-t) + 8px); bottom: auto; max-height: calc(var(--vvh, 60vh) - var(--safe-t) - 16px); }
+/* telas estreitas: títulos e resumos não quebram feio */
+.trip-sum b, .trip-sum span { white-space: nowrap; }
+.sheet h3 { flex-wrap: wrap; row-gap: 2px; }
+.sheet h3 small { white-space: nowrap; }
+html[data-size="compact"] .trip-sum b { font-size: 15px; }
+html[data-size="compact"] .trip-head .back { padding: 7px 9px; font-size: 13px; }
+html[data-size="compact"] .sheet h3 { font-size: 16px; }
+html[data-size="compact"] .sheet h3 small { margin-left: 0; }

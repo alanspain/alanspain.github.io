@@ -100,8 +100,13 @@ const flower = (k, c, petal, center, r = 0.17, ol = true) => {
 const BUILD = {
   kitty(k) {
     const W = '#ffffff', INK = '#2b1b24';
-    seated(k, { limbs: W, arm: W, dress: { color: '#e5196c', profile: [[0, 0], [0.98, 0.02], [1.0, 0.18], [0.86, 0.6], [0.68, 1.02], [0.5, 1.18], [0, 1.22]] } });
-    k.p(k.G.torus, W, [0, 1.5, 0], [0.46, 0.46, 0.5], [Math.PI / 2, 0, 0], { ol: 0.04 }); // gola branca
+    // blusa vermelha + macacão azul com botões amarelos (como na referência)
+    const RED = '#e8303f', BLUE = '#2f6fd6';
+    seated(k, { body: RED, limbs: BLUE, feet: W, arm: W, trunk: [0.84, 0.8, 0.72] });
+    const wk = k.pose === 'walk';
+    k.s(BLUE, [0, wk ? 0.7 : 0.72, 0], [wk ? 0.88 : 0.87, 0.5, 0.74], [0, 0, 0], { ol: 0.04 });       // calça do macacão
+    k.s(BLUE, [0, 1.12, -0.6], [0.4, 0.3, 0.14], [0, 0, 0], { ol: 0.03 });                                  // peitilho
+    for (const s2 of [-1, 1]) { k.between(k.G.cyl, BLUE, [s2 * 0.3, 1.3, -0.62], [s2 * 0.46, 1.6, -0.3], 0.07); k.s('#ffd23f', [s2 * 0.26, 1.24, -0.72], [0.07, 0.07, 0.04], [0, 0, 0], { ol: 0.02 }); }
     const H = { c: [0, 2.48, 0], s: [1.45, 1.08, 1.1] };
     k.s(W, H.c, H.s, [0, 0, 0], { ol: true });
     for (const s of [-1, 1]) k.ear(W, [s * 0.82, 3.18, 0.05], [s * 1.12, 3.82, 0.02], 0.5);
@@ -127,7 +132,7 @@ const BUILD = {
     k.s('#ffd3e0', [-0.52, 4.05, -0.14], [0.16, 0.7, 0.08], [0.1, 0, 0.12]);
     k.s(P, [0.52, 3.72, 0.1], [0.32, 0.62, 0.26], [0, 0, -0.18], { ol: true });
     k.s(P, [0.92, 4.08, 0.45], [0.3, 0.55, 0.24], [0.9, 0, -0.9], { ol: true });
-    flower(k, [0.92, 3.28, -0.62], '#ff6f9c', '#ffd23f', 0.17);
+    flower(k, [0.92, 3.28, -0.62], '#ffffff', '#ffd23f', 0.17);
     for (const s of [-1, 1]) k.dot(INK, F, s * 0.4, 0.02, [0.09, 0.14, 0.05]);
     k.dot('#ffcf33', F, 0, -0.2, [0.13, 0.09, 0.07], 0, { ol: 0.03 });
     for (const s of [-1, 1]) k.dot('#ffb8cc', F, s * 0.62, -0.26, [0.15, 0.08, 0.03]);
@@ -201,8 +206,8 @@ const BUILD = {
   },
   keroppi(k) {
     const G = '#bcd63c', INK = '#4a2a1a';
-    seated(k, { body: '#2f8a3a', limbs: G, arm: G, trunk: [0.82, 0.76, 0.7] });
-    for (const s of [-1, 1]) k.between(k.G.cone, '#e8323c', [s * 0.34, 1.5, -0.66], [s * 0.02, 1.5, -0.7], 0.14, { ol: 0.03 }); // gravatinha
+    seated(k, { body: G, limbs: G, arm: G, trunk: [0.82, 0.76, 0.7] });
+    k.s('#eaf7c9', [0, 0.86, -0.5], [0.5, 0.5, 0.3]); // barriga clarinha
     const H = { c: [0, 2.3, 0], s: [1.48, 0.9, 1.1] };
     k.s(G, H.c, H.s, [0, 0, 0], { ol: true });
     for (const s of [-1, 1]) {
@@ -215,7 +220,7 @@ const BUILD = {
     return 3.65;
   },
   badtzmaru(k) {
-    const B = '#3a2114', Y = '#f8c62c', W = '#ffffff', INK = '#140b07';
+    const B = '#26222a', Y = '#f8c62c', W = '#ffffff', INK = '#140b07';
     seated(k, { body: B, limbs: B, hand: B, feet: Y, trunk: [0.86, 0.84, 0.74] });
     k.s(W, [0, 0.85, -0.42], [0.58, 0.62, 0.4]); // barriga branca
     const H = { c: [0, 2.45, 0], s: [1.2, 1.12, 1.1] };
